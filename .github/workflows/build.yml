@@ -14,12 +14,77 @@ on:
         required: false
         default: ""
       devices:
-        description: "可选：以英文逗号分隔的 <soc>/<device> 列表（留空 = 所有 generate_update_json=true 的发布设备档案）"
+        description: "可选：额外/自定义 <soc>/<device>（英文逗号分隔）。勾选下面任意机型时与勾选项合并；都留空 = 全部发布机型"
         type: string
         required: false
         default: ""
       include_all_devices:
-        description: "devices 留空时是否同时构建非发布的校验档案（generate_update_json=false）"
+        description: "未勾选且 devices 留空时，是否同时构建非发布档案（generate_update_json=false）的全部机型"
+        type: boolean
+        required: false
+        default: false
+      device_nubia_np05j:
+        description: "红魔电竞平板 3 Pro（sm8750/nubia-np05j，NO_AVB 伪回锁）"
+        type: boolean
+        required: false
+        default: false
+      device_nubia_rm10:
+        description: "红魔 10 系列（sm8750/nubia-rm10，NO_AVB 伪回锁）"
+        type: boolean
+        required: false
+        default: false
+      device_socrates:
+        description: "Redmi K60 Pro / 骁龙 8 Gen 2（sm8550/xiaomi-socrates，NO_AVB 伪回锁）"
+        type: boolean
+        required: false
+        default: false
+      device_sheng:
+        description: "小米 Pad 6S Pro 12.4 / 骁龙 8 Gen 2（sm8550/xiaomi-sheng，NO_AVB 伪回锁）"
+        type: boolean
+        required: false
+        default: false
+      device_tb522:
+        description: "拯救者 Y900 13 英寸（sm8750/lenovo-tb522，NO_AVB 伪回锁）"
+        type: boolean
+        required: false
+        default: false
+      device_dada:
+        description: "小米 15（sm8750/xiaomi-dada，仅 AVB2 透传）"
+        type: boolean
+        required: false
+        default: false
+      device_haotian:
+        description: "小米 15 Pro（sm8750/xiaomi-haotian，仅 AVB2 透传）"
+        type: boolean
+        required: false
+        default: false
+      device_xuanyuan:
+        description: "小米 15 Ultra（sm8750/xiaomi-xuanyuan，NO_AVB 伪回锁）"
+        type: boolean
+        required: false
+        default: false
+      device_annibale:
+        description: "Redmi K90（sm8750/xiaomi-annibale，NO_AVB 伪回锁）"
+        type: boolean
+        required: false
+        default: false
+      device_warsaw:
+        description: "Redmi K90 Ultra（sm8750/xiaomi-warsaw，NO_AVB 伪回锁）"
+        type: boolean
+        required: false
+        default: false
+      device_piano:
+        description: "小米 Pad 8 Pro（sm8750/xiaomi-piano，NO_AVB 伪回锁）"
+        type: boolean
+        required: false
+        default: false
+      device_onyx:
+        description: "Redmi Turbo 4 Pro（sm8735/xiaomi-onyx，NO_AVB 伪回锁）"
+        type: boolean
+        required: false
+        default: false
+      device_mayfly:
+        description: "小米 12S（sm8475/xiaomi-mayfly，仅 AVB2 透传）"
         type: boolean
         required: false
         default: false
@@ -74,6 +139,7 @@ jobs:
         id: meta
         env:
           INPUT_DEVICES: ${{ inputs.devices }}
+          INPUT_ALL_JSON: ${{ toJson(inputs) }}
           INPUT_INCLUDE_ALL: ${{ inputs.include_all_devices }}
           INPUT_CREATE_RELEASE: ${{ inputs.create_draft_release }}
           HAS_SEED_TOKEN: ${{ secrets.FW_SEED_GH_TOKEN != '' }}
@@ -100,14 +166,44 @@ jobs:
           seed_repo = os.environ.get("SEED_REPO_VAR", "").strip() or f"{repo_owner}/post-abl-fastboot-seeds"
           seed_tag = os.environ.get("SEED_TAG_VAR", "").strip() or "seeds-v1"
 
-          if raw_devices:
-              specs = []
-              for part in raw_devices.split(","):
-                  s = part.strip()
-                  if s and s not in specs:
-                      specs.append(s)
-              if not specs:
-                  raise SystemExit("ERROR: devices input did not contain any valid <soc>/<device> entries")
+          DEVICE_FLAGS = {
+              "device_nubia_np05j": "sm8750/nubia-np05j",
+              "device_nubia_rm10": "sm8750/nubia-rm10",
+              "device_socrates": "sm8550/xiaomi-socrates",
+              "device_sheng": "sm8550/xiaomi-sheng",
+              "device_tb522": "sm8750/lenovo-tb522",
+              "device_dada": "sm8750/xiaomi-dada",
+              "device_haotian": "sm8750/xiaomi-haotian",
+              "device_xuanyuan": "sm8750/xiaomi-xuanyuan",
+              "device_annibale": "sm8750/xiaomi-annibale",
+              "device_warsaw": "sm8750/xiaomi-warsaw",
+              "device_piano": "sm8750/xiaomi-piano",
+              "device_onyx": "sm8735/xiaomi-onyx",
+              "device_mayfly": "sm8475/xiaomi-mayfly",
+          }
+          try:
+              all_inputs = json.loads(os.environ.get("INPUT_ALL_JSON") or "{}")
+          except Exception:
+              all_inputs = {}
+          if not isinstance(all_inputs, dict):
+              all_inputs = {}
+          checked_specs = []
+          for flag, spec in DEVICE_FLAGS.items():
+              val = all_inputs.get(flag, False)
+              if val is True or str(val).strip().lower() == "true":
+                  if spec not in checked_specs:
+                      checked_specs.append(spec)
+          device_list_specs = []
+          for part in raw_devices.split(","):
+              s = part.strip()
+              if s and s not in device_list_specs:
+                  device_list_specs.append(s)
+
+          if checked_specs:
+              specs = checked_specs + [s for s in device_list_specs if s not in checked_specs]
+              print("Checked device inputs:", ", ".join(checked_specs))
+          elif device_list_specs:
+              specs = device_list_specs
           elif include_all:
               specs = device_config.list_device_specs()
           else:
@@ -149,7 +245,7 @@ jobs:
               })
 
           if skipped_seed_specs:
-              if create_release or bool(raw_devices):
+              if create_release or bool(device_list_specs) or bool(checked_specs):
                   raise SystemExit(
                       f"ERROR: Target device(s) {skipped_seed_specs} require private firmware seed bundles "
                       f"from '{seed_repo}' (release tag '{seed_tag}'), but Actions secret 'FW_SEED_GH_TOKEN' "
