@@ -3,7 +3,12 @@
   "silicon": "Sm8550",
   "device": "xiaomi-socrates",
   "product_tag": "SOCRATES",
-  "aliases": ["socrates", "22127RK46C", "Redmi K60 Pro", "xiaomi-socrates"],
+  "aliases": [
+    "socrates",
+    "22127RK46C",
+    "Redmi K60 Pro",
+    "xiaomi-socrates"
+  ],
   "package": "KailuaPkg",
   "platform_build_script": "Platforms/KailuaPkg/PlatformBuildNoSb.py",
   "fd_filename": "SM8550_EFI.fd",
@@ -35,24 +40,57 @@
     "wifi_only_no_imei": false,
     "has_xiaomi_miproduct_noavb_patch": true,
     "fastboot_hotkey": "vol_up_down",
-    "boot_hw_wdog_guard": true,
+    "boot_hw_wdog_guard": false,
     "supports_no_avb": true
   },
   "verify": {
-    "expected_resolution": [1440, 3200],
+    "expected_resolution": [
+      1440,
+      3200
+    ],
     "top_safe_area_px": 0,
-    "smbios_tokens": ["Redmi", "K60 Pro", "socrates", "MP"],
+    "smbios_tokens": [
+      "Redmi",
+      "K60 Pro",
+      "socrates",
+      "MP"
+    ],
     "abl_product": "Redmi K60 Pro",
     "banner_model": "K60 Pro",
     "local_extracted_dir": null,
-    "omitted_dxe_guids": [],
+    "omitted_dxe_guids": [
+      "3cef354a-3b7a-4519-ad70-72a134698311",
+      "068aae46-bdc6-4073-85d5-31c5eef19a15",
+      "eee9c2b1-16ca-4f34-87ea-2e6d1e160cc4",
+      "2e3042f3-2bb9-463f-8866-56d75b7c4ab0",
+      "4138022f-06c7-4f79-9c94-7e33b511a4e7",
+      "7942a7eb-b7d5-4e2e-b908-831e4de55b58",
+      "0a8d6360-7ef3-11ea-b20f-b3a524584400",
+      "5a50aa81-c3ae-4608-a0e3-41a2e69baf94",
+      "4bce7f36-428e-4393-99e3-7e0844404dba",
+      "040e1e61-0afb-411b-9ec9-00f3fc59cc13",
+      "b0d3689e-11f8-43c6-8ece-023a29cec35b",
+      "ea888df7-d431-44af-844c-7b29390f2758",
+      "2d2e62cf-9ecf-43b7-8219-94e7fc713dfe",
+      "2b0ecdce-01ae-446e-9ffd-c4217de0340f",
+      "fd975fb5-92c3-40b3-b05c-9c434326ab64",
+      "8af09f13-44c5-96ec-1437-dd899cb5ee5d"
+    ],
     "required_dxe_guids": {},
     "required_raw_files": [],
     "apriori_order": [],
     "dxe_binary_patches": {},
     "memory_map_checks": [
-      {"name": "DXE Heap", "addr": "0xBAB00000", "length": "0x0D1C0000"},
-      {"name": "UEFI FD", "addr": "0xC7CC0000", "length": "0x00400000"}
+      {
+        "name": "DXE Heap",
+        "addr": "0xBAB00000",
+        "length": "0x0D1C0000"
+      },
+      {
+        "name": "UEFI FD",
+        "addr": "0xC7CC0000",
+        "length": "0x00400000"
+      }
     ],
     "sec_finder_token": "KailuaSecFinder",
     "dload_cookie_addr": null,

@@ -9,6 +9,9 @@ gAndromedaPkgTokenSpaceGuid.PcdSmbiosSystemRetailModel|"Xiaomi Pad 6S"
 gAndromedaPkgTokenSpaceGuid.PcdSmbiosSystemRetailSku|"Sheng"
 gAndromedaPkgTokenSpaceGuid.PcdABLProduct|"Xiaomi Pad 6S"
 
+# Wi-Fi 版平板：无蜂窝模块，IMEI/MEID 上报 NotSupport!
+gQcomTokenSpaceGuid.PcdOemReportWifiOnlyNoImei|TRUE
+
 # Display Caller
 gAndromedaPkgTokenSpaceGuid.PcdDisplayCallerExitDisableDisplay|TRUE
 gAndromedaPkgTokenSpaceGuid.PcdDisplayCallerStallBeforeEnable|2000

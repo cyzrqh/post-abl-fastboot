@@ -79,6 +79,9 @@
       "FvUtilsDxe": "e2534a24-1d9a-4a54-aaec-be8836d0f45d",
       "ShmBridgeDxeLA": "9c1eb71f-dd6c-4ed5-9f6a-5cc0ca789f16",
       "VerifiedBootDxe": "a25f5839-4d55-428f-8f0b-5ce1d565f53e"
+    },
+    "KailuaPkg": {
+      "FvUtilsDxe": "e2534a24-1d9a-4a54-aaec-be8836d0f45d"
     }
   },
   "by_soc": {}
