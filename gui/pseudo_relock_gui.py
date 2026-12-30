@@ -199,6 +199,33 @@ class BackendJob(QThread):
 # small widgets
 # ---------------------------------------------------------------------------
 
+class _DropEdit(QLineEdit):
+    """QLineEdit that forwards dropped files/dirs to its FilePicker."""
+
+    def __init__(self, picker: "FilePicker") -> None:
+        super().__init__()
+        self._picker = picker
+        self.setAcceptDrops(True)
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if self._picker.can_drop(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        if self._picker.can_drop(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        if self._picker.apply_drop(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+
 class FilePicker(QWidget):
     def __init__(
         self,
@@ -212,16 +239,63 @@ class FilePicker(QWidget):
         self.caption = caption
         self.file_filter = file_filter
         self.mode = mode  # open | save | dir
+        self.setAcceptDrops(True)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        self.edit = QLineEdit()
+        self.edit = _DropEdit(self)
         self.edit.setPlaceholderText(placeholder)
         self.button = QPushButton("浏览…")
         self.button.setFixedWidth(76)
         lay.addWidget(self.edit, 1)
         lay.addWidget(self.button)
         self.button.clicked.connect(self._browse)
+
+    # --- drag & drop ---------------------------------------------------
+    def _dropped_local_path(self, mime) -> str | None:
+        if mime is None or not mime.hasUrls():
+            return None
+        for url in mime.urls():
+            if not url.isLocalFile():
+                continue
+            path = Path(url.toLocalFile())
+            if self.mode == "dir":
+                if path.is_dir():
+                    return str(path)
+                if path.is_file():
+                    return str(path.parent)
+            elif path.is_file():
+                return str(path)
+        return None
+
+    def can_drop(self, mime) -> bool:
+        return self._dropped_local_path(mime) is not None
+
+    def apply_drop(self, mime) -> bool:
+        path = self._dropped_local_path(mime)
+        if not path:
+            return False
+        self.edit.setText(path)
+        self.edit.setToolTip(path)
+        return True
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if self.can_drop(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        if self.can_drop(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        if self.apply_drop(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
 
     def _browse(self) -> None:
         start = self.edit.text().strip() or str(START_DIR)
@@ -617,6 +691,7 @@ class MainWindow(QMainWindow):
             ("输出目录", self.plan_out),
         ):
             form.addRow(label, w)
+        form.addRow("", hint_label("提示：文件可直接从资源管理器拖进上面的输入框（UEFI/boot/abl/xbl/gpt），输出目录可拖入文件夹。"))
 
         self.plan_opt_toggle = QPushButton("▸ 显示可选文件（xbl_config / 原厂 vbmeta_system）")
         self.plan_opt_toggle.setCheckable(True)
