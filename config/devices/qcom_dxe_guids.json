@@ -12,6 +12,7 @@
     "DiskIoDxe": "6b38f7b4-ad98-40e9-9093-aca2b5a253c4",
     "EmbeddedMonotonicCounter": "37795ba0-e1cf-4ed5-bd8b-16df6bcb1e1a",
     "EnvDxe": "90a49afd-422f-08ae-9611-e788d3804845",
+    "FontDxe": "ed15ffd5-bc96-4107-9118-95366600188e",
     "GpiDxe": "569ea0de-b557-4043-84cf-01103fe516e5",
     "HALIOMMUDxe": "9a00771f-36d4-4dd5-8916-c48ed9b16b86",
     "HSUartDxe": "8c102bba-15a9-4c40-8599-6d0f5689da5b",

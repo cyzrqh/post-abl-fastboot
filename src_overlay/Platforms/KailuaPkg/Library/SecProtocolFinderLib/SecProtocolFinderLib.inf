@@ -1,0 +1,31 @@
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = KailuaSecProtocolFinderLib
+  FILE_GUID                      = ED6904F2-3FD2-4C17-9A6F-D8CF1A480F9D
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = SecProtocolFinderLib
+
+[Sources]
+  SecProtocolFinderLib.c
+
+[Packages]
+  ArmPkg/ArmPkg.dec
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  QcomPkg/QcomPkg.dec
+  AndromedaPkg/AndromedaPkg.dec
+  KailuaPkg/KailuaPkg.dec
+
+[Guids]
+  gEfiSchedIntfGuid
+  gEfiSecDtbGuid
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryMapHelperLib
+  ConfigurationMapHelperLib
+  CacheMaintenanceLib

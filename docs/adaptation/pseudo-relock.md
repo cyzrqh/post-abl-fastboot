@@ -28,10 +28,11 @@
 | 厂商族 | 代表机型 | SoC | 平台 | 伪回锁现状 |
 | --- | --- | --- | --- | --- |
 | 小米 / 红米 | Xiaomi 15 (`dada`)、15 Pro (`haotian`)、15 Ultra (`xuanyuan`)、Pad 8 Pro (`piano`)、Redmi K90 (`annibale`)、K90 Ultra (`warsaw`)、Turbo 4 Pro (`onyx`) | SM8750 / SM8735 | `PakalaPkg` | 已建档，`noavb-green` 可用；`dada`/`onyx` 带静态 VBH 基线，其余首次安装后捕获 VBH |
+| 小米 / 红米 (8 Gen 2) | Redmi K60 Pro (`socrates`)、Xiaomi Pad 6S Pro 12.4 (`sheng`) | SM8550 | `KailuaPkg` | 已建档 `sm8550/xiaomi-socrates`、`sm8550/xiaomi-sheng`（覆盖层/PatchedBinaries/Sm8550 硅片层取自上游 `mu_aloha_platforms`），NO_AVB 伪回锁在该平台**待真机验证**；无静态 VBH |
 | 小米（参考） | Xiaomi 12S (`mayfly`) | SM8475 | `WaipioPkg` | `supports_no_avb=false`，仅 AVB2 透传，不提供伪回锁 |
 | 红魔 (RedMagic / nubia) | 红魔 10 系列 (`NX789S`) | SM8750 | `PakalaPkg` | 已建档 `sm8750/nubia-rm10`（上游并入，含 `Device/nubia-rm10` 覆盖层），`noavb-green` 可用；无静态 VBH，首次安装后需捕获 |
 | 红魔 (RedMagic / nubia) | 红魔电竞平板 3 Pro（`NP05J`） | SM8750 | `PakalaPkg` | 已建档 `sm8750/nubia-np05j`（`Device/nubia-np05j` 覆盖层：2400×1504 面板、xbl_config 内存映射、NP05J 原厂 DXE / RawFiles），`noavb-green` 可用；无静态 VBH，首次安装后需捕获 |
-| 红魔 (RedMagic / nubia) | 红魔 9 系列 / 红魔 8 系列 | SM8650 / SM8550 | 无 | 仓库当前无对应硅片层（仅有 `Sm8450`、`Sm8750`） |
+| 红魔 (RedMagic / nubia) | 红魔 9 系列 / 红魔 8 系列 | SM8650 / SM8550 | 无 / `KailuaPkg` | 红魔 9 系列（SM8650）无硅片层；红魔 8 系列（SM8550）已有 `KailuaPkg` 平台层，可按指南建档 |
 | 拯救者 (Lenovo Legion) | 拯救者 Y900 13" (`TB522FU`) | SM8750 | `PakalaPkg` | 已建档，`noavb-green` 可用，首次安装后需捕获 VBH |
 | 拯救者 (Lenovo Legion) | `TB710FU` 及其他拯救者平板 | SM8650 等 | 无 / 待建 | 仅能力开关参考，需先补硅片层或按指南建档 |
 
@@ -45,6 +46,7 @@
 - 进 PABL-FB 的物理键为 `Vol Up + Vol Down`（`fastboot_hotkey=vol_up_down`）。
 - 部分 HyperOS 4 基线自带的 `abl` 已移除 `LoadImageAndAuthVB1` / NO_AVB 路径（如 `dada` 的 `OS4.0.5.0.XOCCNXM` 自带 `abl`），必须换回仍保留 NO_AVB 路径的官方签名旧版 `abl`；`xbl` 保持原机版本，并先核对 ARB。
 - 新机型建档完成后，在 `config/devices/<soc>/<device>.json` 增加 `no_avb_vbh`（参考 `sm8750/xiaomi-dada.json` 的 `source` 字段写明链分区组成），或首次启动后在系统内捕获。
+- 骁龙 8 Gen 2（SM8550）已接入 `Sm8550` + `KailuaPkg` 平台层，并建档 `sm8550/xiaomi-socrates`（Redmi K60 Pro，1440×3200）与 `sm8550/xiaomi-sheng`（Xiaomi Pad 6S Pro 12.4，3048×2032，Wi-Fi 平板 `wifi_only_no_imei=true`）。设备覆盖层（`Binaries`、`PatchedBinaries`、`ACPI/DSDT.aml`、`linux-*.dtb`、`PlatformMemoryMapLib` 等）与硅片层取自上游 `mu_aloha_platforms@14ef986`；平台侧补齐了 PABL-FB 所需的 `KailuaNoSb.dsc` / `Kailua.fdf`（`USE_SCREEN_FOR_SERIAL_OUTPUT=1`、OEM 平台库注入、`SecProtocolFinderLib`）与 `KailuaPkg/Library/SecProtocolFinderLib`。**注意**：SM8550 原厂 `abl` 是否保留 NO_AVB 路径尚未在真机上验证，`supports_no_avb=true` 仅为编译默认值；若实机回落 AVB2，需按 `sm8475/xiaomi-mayfly` 路线处理或在档案中改为 `supports_no_avb=false`。
 
 ### 3.2 红魔（RedMagic / nubia）
 
@@ -53,7 +55,7 @@
 - 注意 NP05J 线刷包的 `gpt_main4.bin` 是**未展开的产线模板**（`backup_lba=0`、`last_usable_lba=0`、`last_parti` 占位），不能直接喂给 `prepare-gpt`，必须改用设备读回的实际 GPT（或先用配套 `patch4.xml` + 实际 LUN4 扇区数展开）。
 - 实证要点（真机前请逐条核对）：该包 `xbl_config.img` 的 int_param 与 `PlatformConfigurationMapLib` 一致（`DloadCookieAddr=0x01FD9000`、`PilSubsysDbgCookieAddr=0x146806DC`、`SecurityFlag=0xC4`、`SharedIMEMBaseAddr=0x14680000`、`ShmBridgememSize=0xA00000`、`MaxCoreCnt=8`、`NumCpus=8`、`UefiMemUseThreshold=0xE1`）；`xbl_config` 的 APRIORI 共 96 条，其中 `GlinkDxe` / `FeatureEnablerDxe` / `RscDxe` / `GpiDxe` / `CPRDxe` 不在 `uefi_app` FV 内，沿用 `nubia-rm10` 的 `APRIORI.inc` 跳过清单；`/soc/...` 面板候选里 9.06" 为 2400×1504、12.3" 为 3000×1920，NP05J 用前者。
 - 需在真机核实 `fastboot getvar devinfo-source` 与 `oem device-info` 输出，确认解锁态存储位置（RPMB `DeviceInfo` 或 `devinfo` 分区）；若原厂 ABL 有私有解锁校验，再决定是否新增 `OemPlatformLibNubia`，不要改 `QcomModulePkg` 通用 Core。
-- 红魔 9 / 8 系列（SM8650 / SM8550）需要先补 `Sm8650` / `Sm8550` 硅片层，属平台级工作，不在本工具范围内。
+- 红魔 9 系列（SM8650）仓库尚无 `Sm8650` 硅片层，属平台级工作，暂不支持；红魔 8 系列（SM8550）已有 `Sm8550` + `KailuaPkg` 平台层（上游含 `nubia-nx729j` 覆盖层），可参考 `sm8550/xiaomi-socrates` / `sm8550/xiaomi-sheng` 档案按 `new-device-guide` 建档。
 
 ### 3.3 拯救者（Lenovo Legion）
 
@@ -89,7 +91,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name "PABL伪�
 
 自检：`PABL伪回锁工具.exe --selftest report.txt`（隐藏参数，跑一遍 profiles / probe / prepare-gpt / verify 并写出结果，不弹窗）。
 
-界面顶部横幅与「支持机型」页会如实标注：骁龙 8 至尊（SM8750 / SM8735）已支持，8+ Gen 1（SM8475）仅 AVB2 透传，**8 Gen 2（SM8550）与 8 Gen 3（SM8650）仓库缺硅片层、暂不支持**（上游 `post-abl-fastboot` 快照同样只有 `Sm8450` / `Sm8750`）。
+界面顶部横幅与「支持机型」页会如实标注：骁龙 8 至尊（SM8750）与 8s Gen 4（SM8735）已支持，8 Gen 2（SM8550，`KailuaPkg`）已接入 Redmi K60 Pro / Xiaomi Pad 6S Pro（待真机验证），8+ Gen 1（SM8475）仅 AVB2 透传，**8 Gen 3（SM8650）与 8s Gen 3（SM8635）仓库缺硅片层、暂不支持**。
 
 ## 5. 主机端编排工具 `scripts/pseudo_relock.py`
 

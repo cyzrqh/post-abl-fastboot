@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "description": "PABL-FB pseudo-relock (NO_AVB GREEN/Locked) vendor family and target matrix. Adapted device profiles are discovered at runtime from config/devices/<soc>/<device>.json; this file only declares vendor families, SoC/platform availability and per-family pseudo-relock notes.",
+  "description": "PABL-FB 伪回锁（NO_AVB GREEN/Locked）厂商家族与目标机型矩阵。已适配的设备档案会在运行时从 config/devices/<soc>/<device>.json 自动发现；本文件仅声明厂商家族、SoC/平台可用性与各家族的伪回锁注意事项。",
   "spoof_bootconfig": {
     "androidboot.verifiedbootstate": "green",
     "androidboot.vbmeta.device_state": "locked",
@@ -9,31 +9,32 @@
   },
   "soc_matrix": {
     "sm8750": {
-      "marketing": "Snapdragon 8 Elite",
+      "marketing": "骁龙 8 至尊（Snapdragon 8 Elite）",
       "silicon_overlay": "Sm8750",
       "package": "PakalaPkg",
       "status": "supported"
     },
     "sm8735": {
-      "marketing": "SM8735 (Redmi Turbo 4 Pro)",
+      "marketing": "SM8735（Redmi Turbo 4 Pro）",
       "silicon_overlay": "Sm8750",
       "package": "PakalaPkg",
       "status": "supported"
     },
     "sm8650": {
-      "marketing": "Snapdragon 8 Gen 3",
+      "marketing": "骁龙 8 Gen 3（Snapdragon 8 Gen 3）",
       "silicon_overlay": null,
       "package": null,
       "status": "needs-silicon-layer"
     },
     "sm8550": {
-      "marketing": "Snapdragon 8 Gen 2",
-      "silicon_overlay": null,
-      "package": null,
-      "status": "needs-silicon-layer"
+      "marketing": "骁龙 8 Gen 2（Snapdragon 8 Gen 2）",
+      "silicon_overlay": "Sm8550",
+      "package": "KailuaPkg",
+      "status": "supported",
+      "notes": "已接入上游 Sm8550 + KailuaPkg；已建档 xiaomi-socrates（Redmi K60 Pro）与 xiaomi-sheng（Xiaomi Pad 6S Pro），NO_AVB 伪回锁待真机验证"
     },
     "sm8475": {
-      "marketing": "Snapdragon 8+ Gen 1",
+      "marketing": "骁龙 8+ Gen 1（Snapdragon 8+ Gen 1）",
       "silicon_overlay": "Sm8450",
       "package": "WaipioPkg",
       "status": "supported-reference-only-non-noavb"
@@ -52,7 +53,7 @@
       "fastboot_hotkey": "vol_up_down",
       "pseudo_relock": {
         "supported": true,
-        "via": "NO_AVB GREEN (spoofed GREEN/Locked KeyMint BootState + bootconfig)",
+        "via": "NO_AVB GREEN（伪造 KeyMint BootState 为 GREEN/Locked，并注入 bootconfig 属性）",
         "generic_rules": [
           "需 NO_AVB 可用：GPT 采用零空洞更名布局（vbmeta_a->xbmeta_a，pvmfw_a/b->qvmfw_a/b），物理解锁态保存在 RPMB 时由 PABL-FB 直接读取",
           "HyperOS 4 部分版本的原厂 abl 已移除 NO_AVB 路径，必须换回仍保留 LoadImageAndAuthVB1 / NO_AVB 的官方签名旧版 abl（只换 abl，xbl 保持原机版本）",
@@ -97,6 +98,16 @@
           ]
         },
         {
+          "series": "Redmi K60 Pro (socrates) / Xiaomi Pad 6S Pro (sheng)",
+          "soc": "sm8550",
+          "status": "adapted",
+          "profiles": [
+            "sm8550/xiaomi-socrates",
+            "sm8550/xiaomi-sheng"
+          ],
+          "notes": "SM8550 + KailuaPkg 接入（设备覆盖层、PatchedBinaries、Sm8550 硅片层取自上游 mu_aloha_platforms）；NO_AVB 伪回锁在该平台尚未真机验证，首次安装后需 pabld sync-vbh 捕获 VBH"
+        },
+        {
           "series": "Xiaomi 12S",
           "soc": "sm8475",
           "status": "adapted-non-noavb",
@@ -106,10 +117,10 @@
           "notes": "supports_no_avb=false，仅 AVB2 Passthrough，不提供伪回锁"
         },
         {
-          "series": "其他 HyperOS 设备（8 Elite 及更新平台）",
+          "series": "其他 HyperOS 设备",
           "soc": "sm8750",
           "status": "needs-adaptation",
-          "notes": "按 docs/adaptation/new-device-guide.md 建档，OEM 库复用 OemPlatformLibXiaomi"
+          "notes": "按 docs/adaptation/new-device-guide.md 建档，OEM 库复用 OemPlatformLibXiaomi；SM8550 机型可参考 sm8550/xiaomi-* 档案格式，SM8650/SM8635 仍缺硅片层"
         }
       ]
     },
@@ -125,11 +136,11 @@
       "fastboot_hotkey": "vol_down",
       "pseudo_relock": {
         "supported": true,
-        "via": "NO_AVB GREEN/Locked（PakalaPkg，与小米/拯救者同一路径；首次装后需拍照捕获 VBH）",
+        "via": "NO_AVB GREEN/Locked（PakalaPkg，与小米/拯救者同一路径；首次刷入后需捕获 VBH）",
         "generic_rules": [
           "红魔 10 系列已有 sm8750/nubia-rm10 设备档案（上游并入，含 PakalaPkg Device/nubia-rm10 覆盖层）",
           "红魔电竞平板 3 Pro（NP05J）已建档 sm8750/nubia-np05j：由 RedMagicOS 11.0.17 的 9008 线刷包拆出 uefi/abl/xbl/boot，生成 Device/nubia-np05j 覆盖层（270 个文件），内存映射取自 xbl_config FDT",
-          "SM8650（红魔 9 系列、拯救者 TB710FU）与 SM8550（红魔 8 系列）仍缺硅片层，暂不支持"
+          "SM8550 平台（Sm8550 + KailuaPkg）已接入，红魔 8 系列可按 new-device-guide 建档（参考 sm8550/xiaomi-socrates / xiaomi-sheng）；SM8650（红魔 9 系列、拯救者 TB710FU）仍缺硅片层，暂不支持"
         ]
       },
       "targets": [
@@ -160,8 +171,8 @@
         {
           "series": "红魔 8 系列",
           "soc": "sm8550",
-          "status": "blocked-soc",
-          "notes": "仓库无 Sm8550 (Kalama) 平台层，需先新增"
+          "status": "needs-adaptation",
+          "notes": "Sm8550/KailuaPkg 已接入（上游有 nubia-nx729j 覆盖层），可按 new-device-guide 建立 config/devices/sm8550/nubia-*.json 与 Device 覆盖层"
         }
       ]
     },
@@ -180,7 +191,7 @@
       "fastboot_hotkey": "vol_down",
       "pseudo_relock": {
         "supported": true,
-        "via": "NO_AVB GREEN (spoofed GREEN/Locked KeyMint BootState + bootconfig)",
+        "via": "NO_AVB GREEN（伪造 KeyMint BootState 为 GREEN/Locked，并注入 bootconfig 属性）",
         "generic_rules": [
           "OemPlatformLibLenovo 能力开关（oemowninfo / RPMB OemRegion / BoardIdDxe / BL_UNLOCK_SN1-2 / Wi-Fi-only 无 IMEI）按机型分别在设备目录 PcdsFixedAtBuild.dsc.inc 中开启",
           "联想机型解锁态与区域锁来自 RPMB DeviceInfo 扩展（+0x0CC8 OemRegionInfo）与 devinfo 分区，伪回锁期间不得改写 RPMB",

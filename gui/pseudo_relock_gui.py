@@ -789,10 +789,10 @@ class MainWindow(QMainWindow):
             "background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;color:#334155;"
         )
         self.matrix_note.setText(
-            "<b>平台支持现状：</b>骁龙 8 至尊（SM8750 / SM8735）已支持 NO_AVB GREEN 伪回锁；"
+            "<b>平台支持现状：</b>骁龙 8 至尊（SM8750）与 8s Gen 4（SM8735）已支持 NO_AVB GREEN 伪回锁；"
+            "骁龙 8 Gen 2（SM8550，KailuaPkg）已接入，已建档 Redmi K60 Pro / Xiaomi Pad 6S Pro（伪回锁待真机验证）；"
             "骁龙 8+ Gen 1（SM8475）仅支持 AVB2 透传、不支持伪回锁；"
-            "<span style='color:#b91c1c;'><b>骁龙 8 Gen 2（SM8550）与 8 Gen 3（SM8650）当前仓库没有对应硅片层，暂不支持</b></span>"
-            "（上游 post-abl-fastboot 快照同样只含 Sm8450 / Sm8750）。"
+            "<span style='color:#b91c1c;'><b>骁龙 8 Gen 3（SM8650）与 8s Gen 3（SM8635）当前没有对应硅片层，暂不支持</b></span>。"
         )
         lay.addWidget(self.matrix_note)
 
@@ -816,9 +816,10 @@ class MainWindow(QMainWindow):
             header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         lay.addWidget(self.matrix, 1)
         lay.addWidget(hint_label(
-            "提示：显示「ready-needs-vbh-capture」的机型（含拯救者 TB522、红魔 10 系列）已能刷入伪回锁，"
+            "提示：伪回锁就绪度为「就绪（首次需捕获 VBH）」的机型（含拯救者 TB522、红魔 10 系列、"
+            "红魔电竞平板 3 Pro NP05J、Redmi K60 Pro / 小米 Pad 6S Pro）已可刷入伪回锁，"
             "但首次需要按方案提示用 pabld sync-vbh 或一次完整 OTA 捕获 VBH；"
-            "红魔电竞平板 3 Pro（NP05J）可复用 PakalaPkg，但还需要按 new-device-guide 建立专属档案。"
+            "其余支持 NO_AVB 的机型可按 docs/adaptation/new-device-guide.md 新建档案。"
         ))
         self._add_tab(page, "支持机型")
 
@@ -835,9 +836,17 @@ class MainWindow(QMainWindow):
 
         current = self.plan_device.currentData() if hasattr(self, "plan_device") else None
         self.plan_device.clear()
+        fam_names = {"xiaomi": "小米 / 红米", "redmagic": "红魔", "legion": "拯救者"}
+        readiness_names = {
+            "non-noavb": "不支持伪回锁（仅 AVB2 透传）",
+            "ready-static-vbh": "就绪（含静态 VBH 基线）",
+            "ready-needs-vbh-capture": "就绪（首次需捕获 VBH）",
+        }
         for p in profiles:
             no_avb = "NO_AVB" if p.get("supports_no_avb") else "不支持 NO_AVB"
-            label = f"{p['profile']}  ·  {p.get('family', '-')}  ·  {p.get('soc', '')}  ·  {no_avb}  ·  {p.get('pseudo_relock', '')}"
+            fam_cn = fam_names.get(p.get("family"), p.get("family") or "-")
+            rd_cn = readiness_names.get(p.get("pseudo_relock"), p.get("pseudo_relock", ""))
+            label = f"{p['profile']}  ·  {fam_cn}  ·  {p.get('soc', '')}  ·  {no_avb}  ·  {rd_cn}"
             self.plan_device.addItem(label, p["profile"])
         if not current:
             current = self.settings.value("last_profile", "")
@@ -854,10 +863,10 @@ class MainWindow(QMainWindow):
         for r, p in enumerate(profiles):
             vals = [
                 p.get("profile", ""),
-                p.get("family", "-"),
+                fam_names.get(p.get("family"), p.get("family") or "-"),
                 str(p.get("soc", "")),
-                "yes" if p.get("supports_no_avb") else "no",
-                p.get("pseudo_relock", ""),
+                "支持" if p.get("supports_no_avb") else "不支持",
+                readiness_names.get(p.get("pseudo_relock"), p.get("pseudo_relock", "")),
                 (p.get("vbh_digest_sha256") or "-"),
             ]
             for c, val in enumerate(vals):
