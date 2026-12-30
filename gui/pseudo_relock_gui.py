@@ -733,8 +733,8 @@ class MainWindow(QMainWindow):
         form.addRow("", btns)
         self.plan_banner = banner_label(
             "会在输出目录下新建一个文件夹（单层平铺，无子目录、无刷写清单、无备份），"
-            "内含按分区命名的文件：gpt_main4_noavb.bin / gpt_backup4_noavb.bin / Fastboot_GPT_both4_<槽位>.bin / "
-            "boot_<槽位>_PABL-FB.img / kernel_boot_stock.img / abl_<槽位>.img / xbl_<槽位>.img。只生成文件，不刷入设备。"
+            "内含按分区命名的文件：gpt_both4_noavb.bin（主备合一）/ boot_<槽位>_PABL-FB.img / "
+            "kernel_boot_stock.img / abl_<槽位>.img / xbl_<槽位>.img。只生成文件，不刷入设备。"
         )
         form.addRow("", self.plan_banner)
         lay.addWidget(box)

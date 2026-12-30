@@ -776,6 +776,16 @@ def cmd_bundle(args: argparse.Namespace) -> int:
     sector_size = parsed_gpt.sector_size or 4096
     gpt_parts = {e.name: e for e in parsed_gpt.entries if not e.is_empty}
 
+    # GPT 只保留主+备合一单文件 gpt_both4_noavb.bin（与 K80 Pro 的 gpt_both4_*.bin 同形式）
+    both_path = Path(gpt_res["fastboot_both"]["path"])
+    unified_gpt = pack / "gpt_both4_noavb.bin"
+    both_path.replace(unified_gpt)
+    for extra_key in ("main", "backup"):
+        try:
+            Path(gpt_res[extra_key]["path"]).unlink()
+        except OSError:
+            pass
+
     uefi_dst = pack / f"boot_{slot}_PABL-FB.img"
     kernel_dst = pack / "kernel_boot_stock.img"
     abl_dst = pack / f"abl_{slot}.img"
@@ -785,10 +795,7 @@ def cmd_bundle(args: argparse.Namespace) -> int:
     shutil.copyfile(args.abl, abl_dst)
     shutil.copyfile(args.xbl, xbl_dst)
 
-    produced = [Path(gpt_res["main"]["path"]), Path(gpt_res["backup"]["path"])]
-    if "fastboot_both" in gpt_res:
-        produced.append(Path(gpt_res["fastboot_both"]["path"]))
-    produced += [uefi_dst, kernel_dst, abl_dst, xbl_dst]
+    produced = [unified_gpt, uefi_dst, kernel_dst, abl_dst, xbl_dst]
 
     if args.xbl_config:
         xc_dst = pack / f"xbl_config_{slot}.img"
@@ -817,7 +824,7 @@ def cmd_bundle(args: argparse.Namespace) -> int:
         print(f"  {fpath.name}  ({fpath.stat().st_size} B)")
     print()
     print("对应分区：")
-    print(f"  gpt_main4_noavb.bin / gpt_backup4_noavb.bin / Fastboot_GPT_both4_{slot_u}.bin → LUN4 GPT（主 / 备份 / fastboot flash partition:4）")
+    print("  gpt_both4_noavb.bin     → LUN4 GPT（主+备合一，45,056 字节）：fastboot flash partition:4，或 EDL 整块写 LUN4 分区表")
     print(f"  boot_{slot}_PABL-FB.img → boot_{slot}（{part_desc('boot_' + slot)}）")
     print(f"  abl_{slot}.img          → abl_a 与 abl_b（{part_desc('abl_' + slot)}）")
     print(f"  xbl_{slot}.img          → xbl_{slot}（及 xbl_config_{slot}；LUN1/LUN2 对应槽位）")
