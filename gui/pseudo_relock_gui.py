@@ -438,12 +438,10 @@ class MainWindow(QMainWindow):
         self.tabs.setDocumentMode(True)
         outer.addWidget(self.tabs, 1)
 
-        self._build_probe_page()
+        # 精简版：只保留「准备 GPT」与「生成方案」两个窗口；
+        # 分区刷入由用户拿到生成的文件后自行执行，因此不再提供设备探测/执行回锁/验证/支持机型页。
         self._build_gpt_page()
         self._build_plan_page()
-        self._build_arm_page()
-        self._build_verify_page()
-        self._build_matrix_page()
 
         # Log panel ---------------------------------------------------------
         log_box = QGroupBox("运行日志")
@@ -859,23 +857,25 @@ class MainWindow(QMainWindow):
         if idx >= 0:
             self.plan_device.setCurrentIndex(idx)
 
-        self.matrix.setRowCount(len(profiles))
-        for r, p in enumerate(profiles):
-            vals = [
-                p.get("profile", ""),
-                fam_names.get(p.get("family"), p.get("family") or "-"),
-                str(p.get("soc", "")),
-                "支持" if p.get("supports_no_avb") else "不支持",
-                readiness_names.get(p.get("pseudo_relock"), p.get("pseudo_relock", "")),
-                (p.get("vbh_digest_sha256") or "-"),
-            ]
-            for c, val in enumerate(vals):
-                item = QTableWidgetItem(str(val))
-                if c == 5 and len(str(val)) > 16:
-                    item.setText(str(val)[:16] + "…")
-                    item.setToolTip(str(val))
-                self.matrix.setItem(r, c, item)
-        self.matrix.resizeRowsToContents()
+        matrix = getattr(self, "matrix", None)
+        if matrix is not None:
+            matrix.setRowCount(len(profiles))
+            for r, p in enumerate(profiles):
+                vals = [
+                    p.get("profile", ""),
+                    fam_names.get(p.get("family"), p.get("family") or "-"),
+                    str(p.get("soc", "")),
+                    "支持" if p.get("supports_no_avb") else "不支持",
+                    readiness_names.get(p.get("pseudo_relock"), p.get("pseudo_relock", "")),
+                    (p.get("vbh_digest_sha256") or "-"),
+                ]
+                for c, val in enumerate(vals):
+                    item = QTableWidgetItem(str(val))
+                    if c == 5 and len(str(val)) > 16:
+                        item.setText(str(val)[:16] + "…")
+                        item.setToolTip(str(val))
+                    matrix.setItem(r, c, item)
+            matrix.resizeRowsToContents()
 
     def _apply_remembered_paths(self) -> None:
         s = self.settings
@@ -885,8 +885,9 @@ class MainWindow(QMainWindow):
             ("verify_serial", "verify_serial"),
         ):
             val = s.value(key, "")
-            if val:
-                getattr(self, attr).setText(str(val))
+            widget = getattr(self, attr, None)
+            if val and widget is not None:
+                widget.setText(str(val))
         for attr, key in (
             ("gpt_src", "last_gpt"),
         ):
@@ -906,11 +907,13 @@ class MainWindow(QMainWindow):
             if busy else
             "background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;border-radius:12px;padding:5px 14px;font-weight:600;"
         )
-        for btn in (
-            self.probe_live_btn, self.probe_file_btn, self.gpt_run_btn, self.plan_run_btn,
-            self.arm_dry_btn, self.arm_go_btn, self.verify_live_btn, self.verify_file_btn,
+        for attr in (
+            "probe_live_btn", "probe_file_btn", "gpt_run_btn", "plan_run_btn",
+            "arm_dry_btn", "arm_go_btn", "verify_live_btn", "verify_file_btn",
         ):
-            btn.setEnabled(not busy)
+            btn = getattr(self, attr, None)
+            if btn is not None:
+                btn.setEnabled(not busy)
 
     def log_line(self, text: str) -> None:
         self.log.appendPlainText(text)
