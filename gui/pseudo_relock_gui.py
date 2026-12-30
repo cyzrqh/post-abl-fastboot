@@ -600,23 +600,25 @@ class MainWindow(QMainWindow):
         form.addRow("机型档案", self.plan_device)
 
         self.plan_uefi = FilePicker("选择 UEFI 固件镜像", placeholder="PABL-FB 的 UEFI 镜像（如 PABL-FB_NP05J_*.img，必需）")
-        self.plan_boot = FilePicker("选择 boot.img", "镜像 (*.img);;所有文件 (*.*)", placeholder="原机 boot.img（必需）")
-        self.plan_abl = FilePicker("选择 NO_AVB abl 镜像", placeholder="适配过的 abl.img（必需）")
-        self.plan_xbl = FilePicker("选择 xbl.img（可选）", "镜像 (*.img *.bin);;所有文件 (*.*)", placeholder="可选")
-        self.plan_xbl_cfg = FilePicker("选择 xbl_config.img（可选）", "镜像 (*.img *.bin);;所有文件 (*.*)", placeholder="可选")
+        self.plan_boot = FilePicker("选择 boot.img", "镜像 (*.img);;所有文件 (*.*)", placeholder="原机 boot.img（必需，作尾随内核）")
+        self.plan_abl = FilePicker("选择 abl.img", placeholder="本机型官方 abl.img（建议 2026-02 前旧版，必需）")
+        self.plan_xbl = FilePicker("选择 xbl.img", "镜像 (*.img *.bin *.elf *.melf);;所有文件 (*.*)", placeholder="本机型官方 xbl.img（建议 2026-02 前旧版，必需）")
+        self.plan_xbl_cfg = FilePicker("选择 xbl_config.img（可选）", "镜像 (*.img *.bin);;所有文件 (*.*)", placeholder="可选：与 xbl 同包配套时填写")
         self.plan_gpt = FilePicker("选择原厂 gpt_main4.bin", "GPT (*.bin);;所有文件 (*.*)", placeholder="必需：原厂 LUN4 GPT（生成 noavb-rename GPT 用）")
-        self.plan_vbmeta = FilePicker("选择原厂 vbmeta_system.img（可选）", "镜像 (*.img);;所有文件 (*.*)", placeholder="可选：用于校验 OEM RoT 公钥")
+        self.plan_vbmeta = FilePicker("选择原厂 vbmeta_system.img（可选）", "镜像 (*.img);;所有文件 (*.*)", placeholder="可选：仅用于校验 OEM RoT 公钥，不刷入")
 
         self.plan_out = FilePicker("选择输出目录", mode="dir", placeholder="留空 = 输出到 UEFI 镜像所在目录")
         for label, w in (
             ("UEFI 镜像 *", self.plan_uefi),
             ("原厂 boot.img *", self.plan_boot),
             ("abl.img *", self.plan_abl),
+            ("xbl.img *", self.plan_xbl),
+            ("原厂 gpt_main4.bin *", self.plan_gpt),
             ("输出目录", self.plan_out),
         ):
             form.addRow(label, w)
 
-        self.plan_opt_toggle = QPushButton("▸ 显示可选文件（xbl / xbl_config / gpt_main4 / 原厂 vbmeta_system）")
+        self.plan_opt_toggle = QPushButton("▸ 显示可选文件（xbl_config / 原厂 vbmeta_system）")
         self.plan_opt_toggle.setCheckable(True)
         self.plan_opt_toggle.setStyleSheet(
             "QPushButton{border:none;color:#2563eb;text-align:left;padding:4px 2px;font-weight:600;}"
@@ -631,9 +633,7 @@ class MainWindow(QMainWindow):
         opt_form.setHorizontalSpacing(12)
         opt_form.setVerticalSpacing(9)
         for label, w in (
-            ("xbl.img", self.plan_xbl),
             ("xbl_config.img", self.plan_xbl_cfg),
-            ("gpt_main4.bin", self.plan_gpt),
             ("原厂 vbmeta_system", self.plan_vbmeta),
         ):
             opt_form.addRow(label, w)
@@ -643,8 +643,8 @@ class MainWindow(QMainWindow):
         def _toggle_opts(checked: bool) -> None:
             self.plan_opt_box.setVisible(checked)
             self.plan_opt_toggle.setText(
-                ("▾ 收起可选文件（xbl / xbl_config / gpt_main4 / 原厂 vbmeta_system）" if checked
-                 else "▸ 显示可选文件（xbl / xbl_config / gpt_main4 / 原厂 vbmeta_system）")
+                ("▾ 收起可选文件（xbl_config / 原厂 vbmeta_system）" if checked
+                 else "▸ 显示可选文件（xbl_config / 原厂 vbmeta_system）")
             )
 
         self.plan_opt_toggle.toggled.connect(_toggle_opts)
@@ -657,8 +657,9 @@ class MainWindow(QMainWindow):
         btns.addStretch(1)
         form.addRow("", btns)
         self.plan_banner = banner_label(
-            "会输出按分区命名的刷写文件包（LUN4 GPT / boot_<槽位> 的 PABL-FB UEFI 镜像 / abl / 原厂 kernel_boot）"
-            "和中文《刷写清单.txt》，只生成文件，不刷入设备。"
+            "会在输出目录下新建一个文件夹（单层平铺，无子目录、无刷写清单、无备份），"
+            "内含按分区命名的文件：gpt_main4_noavb.bin / gpt_backup4_noavb.bin / Fastboot_GPT_both4_<槽位>.bin / "
+            "boot_<槽位>_PABL-FB.img / kernel_boot_stock.img / abl_<槽位>.img / xbl_<槽位>.img。只生成文件，不刷入设备。"
         )
         form.addRow("", self.plan_banner)
         lay.addWidget(box)
@@ -1039,11 +1040,12 @@ class MainWindow(QMainWindow):
             ("UEFI 镜像", self.plan_uefi),
             ("原厂 boot.img", self.plan_boot),
             ("abl.img", self.plan_abl),
+            ("xbl.img", self.plan_xbl),
             ("原厂 gpt_main4.bin", self.plan_gpt),
         ):
             p = picker.path()
             if not p:
-                QMessageBox.warning(self, "缺少必需文件", f"请选择 {label}（点开「显示可选文件」填写 gpt_main4.bin）。")
+                QMessageBox.warning(self, "缺少必需文件", f"请选择 {label}。")
                 return
             if not Path(p).is_file():
                 QMessageBox.warning(self, "文件不存在", f"{label} 不存在：\n{p}")
@@ -1057,10 +1059,10 @@ class MainWindow(QMainWindow):
             "--uefi", self.plan_uefi.path(),
             "--boot", self.plan_boot.path(),
             "--abl", self.plan_abl.path(),
+            "--xbl", self.plan_xbl.path(),
             "--gpt", self.plan_gpt.path(),
         ]
         for flag, picker in (
-            ("--xbl", self.plan_xbl),
             ("--xbl-config", self.plan_xbl_cfg),
             ("--stock-vbmeta", self.plan_vbmeta),
         ):
@@ -1084,7 +1086,7 @@ class MainWindow(QMainWindow):
         where = m.group(1).strip() if m else "输出目录"
         self.set_banner(
             self.plan_banner,
-            f"刷写文件已生成 ✔ 输出目录：{where}（按分区命名；对应关系见该目录下的《刷写清单.txt》，工具不会自动刷入设备）。",
+            f"刷写文件已生成 ✔ 输出文件夹：{where}（单层平铺，按分区命名；工具不会自动刷入设备）。",
             "ok",
         )
 
