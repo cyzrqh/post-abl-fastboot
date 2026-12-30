@@ -1991,11 +1991,28 @@ def verify_declarative_extract_profile(cfg: dict, product_out: Path) -> dict:
     )
 
     ext_cfg = cfg.get("firmware_extract") or {}
+    catalog = extract_dxe.load_qcom_guid_catalog()
+    manifest = extract_dxe.load_device_overlay_manifest(cfg, catalog)
+    overlay_dev_dir = ROOT / "src_overlay" / "Platforms" / cfg["package"] / "Device" / cfg["device"]
+    if not ext_cfg:
+        # 仓库内置覆盖层机型（Device/<device>/Binaries 随仓库追踪，不做声明式固件提取）：
+        # 仍需校验 DXE.dsc.inc / DXE.inc / DXE.inc FREEFORM 清单可解析且 GUID 映射完整。
+        assert overlay_dev_dir.is_dir(), (
+            f"{cfg['_config_path']}: missing repo overlay directory {overlay_dev_dir}"
+        )
+        return {
+            "mode": "in-repo-overlay",
+            "baseline_version": None,
+            "seed_asset": None,
+            "dxe_driver_count": len(manifest["dxe_specs"]),
+            "raw_files_count": len(manifest["freeform_specs"]),
+            "patched_driver_count": len((((cfg.get("verify") or {}).get("dxe_binary_patches")) or {})),
+            "intermediate_dtb_sha256_verified": False,
+        }
+
     assert ext_cfg.get("baseline_version"), f"{cfg['_config_path']}: missing firmware_extract.baseline_version"
     assert ext_cfg.get("uefi_elf_sha256"), f"{cfg['_config_path']}: missing firmware_extract.uefi_elf_sha256"
 
-    catalog = extract_dxe.load_qcom_guid_catalog()
-    manifest = extract_dxe.load_device_overlay_manifest(cfg, catalog)
     exp_raw = ext_cfg.get("expected_raw_files_count")
     assert isinstance(exp_raw, int) and exp_raw == len(manifest["freeform_specs"]), (
         f"{cfg['_config_path']}: expected_raw_files_count ({exp_raw}) != "
@@ -2009,7 +2026,6 @@ def verify_declarative_extract_profile(cfg: dict, product_out: Path) -> dict:
         f"patched_dxe_sha256 keys ({sorted(sha_keys)})"
     )
 
-    overlay_dev_dir = ROOT / "src_overlay" / "Platforms" / cfg["package"] / "Device" / cfg["device"]
     assert not (overlay_dev_dir / "Binaries").exists(), (
         f"Proprietary Binaries/ must not reside under src_overlay: {overlay_dev_dir / 'Binaries'}"
     )

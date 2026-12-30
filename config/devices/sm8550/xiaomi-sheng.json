@@ -16,7 +16,9 @@
   "platform_build_script": "Platforms/KailuaPkg/PlatformBuildNoSb.py",
   "fd_filename": "SM8550_EFI.fd",
   "silicon_seed_from": null,
-  "extra_submodules": [],
+  "extra_submodules": [
+    "Platforms/SurfaceDuoACPI"
+  ],
   "bootshim": {
     "mode": "default",
     "uefi_base": "0xC7CC0000",
