@@ -399,8 +399,8 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("PABL 伪回锁工具 · NO_AVB GREEN/Locked")
-        self.resize(1100, 850)
-        self.setMinimumSize(960, 700)
+        self.resize(1280, 800)
+        self.setMinimumSize(1080, 640)
         self.settings = QSettings("PABL-FB", "PseudoRelockGUI")
         self._job: BackendJob | None = None
         self._profiles: list[dict] = []
@@ -433,23 +433,29 @@ class MainWindow(QMainWindow):
         header.addWidget(self.badge, 0, Qt.AlignVCenter)
         outer.addLayout(header)
 
-        # Tabs + pages ------------------------------------------------------
+        # 左右布局：左边页签，右边运行日志 -----------------------------------
+        body = QHBoxLayout()
+        body.setSpacing(12)
+        outer.addLayout(body, 1)
+
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
-        outer.addWidget(self.tabs, 1)
+        body.addWidget(self.tabs, 1)
 
         # 精简版：只保留「生成刷写文件」一个窗口（GPT 已在生成刷写文件时自动生成）；
         # 分区刷入由用户拿到生成的文件后自行执行，因此不再提供设备探测/准备 GPT/执行回锁/验证/支持机型页。
         self._build_plan_page()
 
-        # Log panel ---------------------------------------------------------
+        # Log panel（界面右侧）-----------------------------------------------
         log_box = QGroupBox("运行日志")
+        log_box.setFixedWidth(380)
         log_lay = QVBoxLayout(log_box)
         log_lay.setSpacing(6)
-        log_btns = QHBoxLayout()
         log_hint = QLabel("所有操作输出都在这里，可保存为文本。")
         log_hint.setObjectName("hint")
-        log_btns.addWidget(log_hint)
+        log_hint.setWordWrap(True)
+        log_lay.addWidget(log_hint)
+        log_btns = QHBoxLayout()
         log_btns.addStretch(1)
         btn_save_log = QPushButton("保存日志…")
         btn_clear_log = QPushButton("清空")
@@ -461,10 +467,10 @@ class MainWindow(QMainWindow):
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(6000)
-        self.log.setPlaceholderText("选择上面的功能并点击按钮后，这里会显示运行结果。")
-        self.log.setFixedHeight(140)
-        log_lay.addWidget(self.log)
-        outer.addWidget(log_box)
+        self.log.setPlaceholderText("选择左侧的功能并点击按钮后，这里会显示运行结果。")
+        self.log.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        log_lay.addWidget(self.log, 1)
+        body.addWidget(log_box, 0)
 
         self.statusBar().showMessage("就绪")
 
