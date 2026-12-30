@@ -438,9 +438,8 @@ class MainWindow(QMainWindow):
         self.tabs.setDocumentMode(True)
         outer.addWidget(self.tabs, 1)
 
-        # 精简版：只保留「准备 GPT」与「生成刷写文件」两个窗口；
-        # 分区刷入由用户拿到生成的文件后自行执行，因此不再提供设备探测/执行回锁/验证/支持机型页。
-        self._build_gpt_page()
+        # 精简版：只保留「生成刷写文件」一个窗口（GPT 已在生成刷写文件时自动生成）；
+        # 分区刷入由用户拿到生成的文件后自行执行，因此不再提供设备探测/准备 GPT/执行回锁/验证/支持机型页。
         self._build_plan_page()
 
         # Log panel ---------------------------------------------------------
@@ -585,7 +584,7 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(18, 16, 18, 16)
         lay.setSpacing(12)
 
-        box = QGroupBox("② 生成伪回锁刷写文件（按分区命名，手动刷入）")
+        box = QGroupBox("生成伪回锁刷写文件（按分区命名，手动刷入）")
         form = QFormLayout(box)
         form.setLabelAlignment(Qt.AlignRight)
         form.setHorizontalSpacing(12)
@@ -879,8 +878,9 @@ class MainWindow(QMainWindow):
             ("gpt_src", "last_gpt"),
         ):
             val = s.value(key, "")
-            if val:
-                getattr(self, attr).edit.setText(str(val))
+            widget = getattr(self, attr, None)
+            if val and widget is not None:
+                widget.edit.setText(str(val))
 
     def _remember(self, key: str, value: str) -> None:
         if value:
