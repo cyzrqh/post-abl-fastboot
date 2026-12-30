@@ -16,6 +16,7 @@ RedMagic when adapted, Lenovo Legion) using the repository's own scripts:
   probe         Inspect a live fastboot/ADB device (or a saved getvar dump)
   prepare-gpt   Build the zero-hole noavb-rename LUN4 GPT (main/backup/both)
   plan          Emit the ordered flash + pseudo-relock command plan
+  bundle        Export ready-to-flash pseudo-relock files named by partition + manifest
   arm           Switch PABL-FB to spoofed GREEN/Locked (oem noavb-orange 0)
   verify        Verify the spoofed green/locked boot state + OEM KeyMint RoT
 
@@ -30,6 +31,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -601,89 +603,337 @@ def cmd_probe(args: argparse.Namespace) -> int:
 # command: prepare-gpt
 # ---------------------------------------------------------------------------
 
-def cmd_prepare_gpt(args: argparse.Namespace) -> int:
-    src = Path(args.gpt)
-    if not src.is_file():
-        print(f"ERROR: GPT image not found: {src}", file=sys.stderr)
-        return 1
-    try:
-        gpt = gpt_tool.parse_gpt_bytes(src.read_bytes())
-    except Exception as exc:  # noqa: BLE001 - gpt_tool raises ValueError/struct errors
-        print(f"ERROR: failed to parse GPT {src}: {exc}", file=sys.stderr)
-        return 1
-    if args.slot in ("a", "b"):
-        gpt_tool.switch_active_slot(gpt, args.slot)
+def _build_noavb_gpt_outputs(
+    src: Path, slot: str, out_dir: Path, fastboot_both: bool, force: bool
+) -> dict[str, Any]:
+    """Build the zero-hole noavb-rename LUN4 GPT files into *out_dir*.
+
+    Returns a result dict (same shape as ``prepare-gpt --json``) plus the parsed
+    main GPT under the private key ``_parsed_main``.  Raises RuntimeError on
+    parse/verification errors and FileExistsError when outputs exist and
+    *force* is False.
+    """
+    gpt = gpt_tool.parse_gpt_bytes(src.read_bytes())
+    if slot in ("a", "b"):
+        gpt_tool.switch_active_slot(gpt, slot)
     try:
         renamed = gpt_tool.apply_noavb_rename(gpt)
     except SystemExit as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
+        raise RuntimeError(str(exc)) from exc
     gpt.recompute_crcs()
     main_bytes = gpt.serialize()
     main_parsed = gpt_tool.parse_gpt_bytes(main_bytes)
     ver_main = gpt_tool.verify_gpt(main_parsed, expect_layout="noavb-rename")
     if not ver_main["ok"]:
-        print(f"ERROR: generated main GPT failed verification: {ver_main['errors']}", file=sys.stderr)
-        return 2
+        raise RuntimeError(f"generated main GPT failed verification: {ver_main['errors']}")
     bak_bytes = main_parsed.build_backup_image().serialize()
     ver_bak = gpt_tool.verify_gpt(gpt_tool.parse_gpt_bytes(bak_bytes), expect_layout="noavb-rename")
     if not ver_bak["ok"]:
-        print(f"ERROR: generated backup GPT failed verification: {ver_bak['errors']}", file=sys.stderr)
-        return 2
+        raise RuntimeError(f"generated backup GPT failed verification: {ver_bak['errors']}")
 
-    out_dir = Path(args.out_dir) if args.out_dir else src.parent
     out_dir.mkdir(parents=True, exist_ok=True)
     main_path = out_dir / "gpt_main4_noavb.bin"
     bak_path = out_dir / "gpt_backup4_noavb.bin"
-    for p in (main_path, bak_path):
-        if p.exists() and not args.force:
-            print(f"ERROR: output exists (use --force): {p}", file=sys.stderr)
-            return 2
+    for out_p in (main_path, bak_path):
+        if out_p.exists() and not force:
+            raise FileExistsError(str(out_p))
     main_path.write_bytes(main_bytes)
     bak_path.write_bytes(bak_bytes)
 
     result: dict[str, Any] = {
         "input": str(src),
-        "slot": args.slot,
+        "slot": slot,
         "active_slot": ver_main["active_slot"],
         "layout": ver_main["layout"],
         "renamed": renamed,
         "main": {"path": str(main_path), "sha256": sha256_bytes(main_bytes), "size": len(main_bytes)},
         "backup": {"path": str(bak_path), "sha256": sha256_bytes(bak_bytes), "size": len(bak_bytes)},
+        "_parsed_main": main_parsed,
     }
-
-    if args.fastboot_both:
+    if fastboot_both:
         both = gpt_tool.build_fastboot_both_bytes(main_parsed)
         parsed_both = gpt_tool.parse_gpt_both_bytes(both)
         if parsed_both is None:
-            print("ERROR: generated fastboot-both image failed to parse back.", file=sys.stderr)
-            return 2
+            raise RuntimeError("generated fastboot-both image failed to parse back.")
         ver_both = gpt_tool.verify_gpt_both(parsed_both[0], parsed_both[1], expect_layout="noavb-rename")
         if not ver_both["ok"]:
-            print(f"ERROR: fastboot-both verification failed: {ver_both['errors']}", file=sys.stderr)
-            return 2
-        both_path = out_dir / f"Fastboot_GPT_both4_{ver_main['active_slot'].upper()}.bin"
-        if both_path.exists() and not args.force:
-            print(f"ERROR: output exists (use --force): {both_path}", file=sys.stderr)
-            return 2
+            raise RuntimeError(f"fastboot-both verification failed: {ver_both['errors']}")
+        both_path = out_dir / f"Fastboot_GPT_both4_{str(ver_main['active_slot']).upper()}.bin"
+        if both_path.exists() and not force:
+            raise FileExistsError(str(both_path))
         both_path.write_bytes(both)
         result["fastboot_both"] = {
             "path": str(both_path),
             "sha256": sha256_bytes(both),
             "size": len(both),
         }
+    return result
+
+
+def cmd_prepare_gpt(args: argparse.Namespace) -> int:
+    src = Path(args.gpt)
+    if not src.is_file():
+        print(f"ERROR: GPT image not found: {src}", file=sys.stderr)
+        return 1
+    try:
+        gpt_tool.parse_gpt_bytes(src.read_bytes())
+    except Exception as exc:  # noqa: BLE001 - gpt_tool raises ValueError/struct errors
+        print(f"ERROR: failed to parse GPT {src}: {exc}", file=sys.stderr)
+        return 1
+    out_dir = Path(args.out_dir) if args.out_dir else src.parent
+    try:
+        result = _build_noavb_gpt_outputs(src, args.slot, out_dir, bool(args.fastboot_both), bool(args.force))
+    except RuntimeError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    except FileExistsError as exc:
+        print(f"ERROR: output exists (use --force): {exc}", file=sys.stderr)
+        return 2
+    result.pop("_parsed_main", None)
 
     if args.json:
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0
     print(f"Input         : {src}")
     print(f"Active slot   : {result['active_slot']}  layout={result['layout']}")
-    print(f"Renamed       : {', '.join(renamed) if renamed else 'none'}")
+    print(f"Renamed       : {', '.join(result['renamed']) if result['renamed'] else 'none'}")
     print(f"Main GPT      : {result['main']['path']} ({result['main']['size']} B, sha256={result['main']['sha256'][:16]}...)")
     print(f"Backup GPT    : {result['backup']['path']} ({result['backup']['size']} B, sha256={result['backup']['sha256'][:16]}...)")
     if "fastboot_both" in result:
         fb = result["fastboot_both"]
         print(f"Fastboot both : {fb['path']} ({fb['size']} B, sha256={fb['sha256'][:16]}...)")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# command: bundle (export ready-to-flash pseudo-relock files)
+# ---------------------------------------------------------------------------
+
+_HOTKEY_LABELS = {
+    "vol_down": "音量下键（Vol Down）",
+    "vol_up": "音量上键（Vol Up）",
+    "vol_up_down": "音量上键 + 音量下键（Vol Up + Vol Down）",
+}
+
+
+def _sha256_file(path: Path) -> str:
+    return sha256_bytes(path.read_bytes())
+
+
+def cmd_bundle(args: argparse.Namespace) -> int:
+    """Export ready-to-manually-flash pseudo-relock files named by partition.
+
+    The output folder contains the noavb-rename LUN4 GPT files, the PABL-FB UEFI
+    image renamed to the boot_<slot> partition it replaces, the NO_AVB abl, the
+    stock boot image kept as trailing kernel, optional xbl/xbl_config/vbmeta and
+    a Chinese manifest (刷写清单.txt) mapping every file to its partition/sector.
+    Nothing is written to any device.
+    """
+    try:
+        cfg = device_config.load_device_spec(args.device)
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    oem = cfg.get("oem_profile") or {}
+    if not oem.get("supports_no_avb", True):
+        print(
+            f"ERROR: profile {args.device} has oem_profile.supports_no_avb=false; "
+            "NO_AVB pseudo-relock (GREEN/Locked) is not available for this device.",
+            file=sys.stderr,
+        )
+        return 2
+
+    required = (("uefi", args.uefi), ("boot", args.boot), ("abl", args.abl), ("gpt", args.gpt))
+    optional = (("xbl", args.xbl), ("xbl_config", args.xbl_config), ("stock_vbmeta", args.stock_vbmeta))
+    for role, val in required + optional:
+        flag = "--" + role.replace("_", "-")
+        if val is None:
+            if (role, val) in required:
+                print(f"ERROR: {flag} is required.", file=sys.stderr)
+                return 1
+            continue
+        if not Path(val).is_file():
+            print(f"ERROR: {flag} file not found: {val}", file=sys.stderr)
+            return 1
+
+    out_root = Path(args.out_dir) if args.out_dir else Path(args.uefi).resolve().parent
+    out_root.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    pack = out_root / f"PABL伪回锁刷写文件_{cfg['device']}_{stamp}"
+    gpt_dir = pack / "LUN4_GPT"
+    try:
+        gpt_res = _build_noavb_gpt_outputs(Path(args.gpt), args.slot, gpt_dir, True, True)
+    except Exception as exc:  # noqa: BLE001
+        print(f"ERROR: failed to build noavb-rename GPT: {exc}", file=sys.stderr)
+        return 2
+    parsed_gpt = gpt_res.pop("_parsed_main")
+    slot = "b" if str(gpt_res["active_slot"]).strip().lower() == "b" else "a"
+    slot_u = slot.upper()
+    sector_size = parsed_gpt.sector_size or 4096
+    gpt_parts = {e.name: e for e in parsed_gpt.entries if not e.is_empty}
+
+    boot_dir = pack / "boot"
+    abl_dir = pack / "abl"
+    opt_dir = pack / "可选_xbl等"
+    for d in (boot_dir, abl_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    uefi_dst = boot_dir / f"boot_{slot}_PABL-FB.img"
+    kernel_dst = boot_dir / "kernel_boot_stock.img"
+    abl_dst = abl_dir / f"abl_{slot}.img"
+    orig_gpt_dst = gpt_dir / "orig_gpt_main4.bin"
+    shutil.copyfile(args.uefi, uefi_dst)
+    shutil.copyfile(args.boot, kernel_dst)
+    shutil.copyfile(args.abl, abl_dst)
+    shutil.copyfile(args.gpt, orig_gpt_dst)
+
+    produced = [
+        (gpt_res["main"]["path"], Path(gpt_res["main"]["path"])),
+        (gpt_res["backup"]["path"], Path(gpt_res["backup"]["path"])),
+    ]
+    if "fastboot_both" in gpt_res:
+        produced.append((gpt_res["fastboot_both"]["path"], Path(gpt_res["fastboot_both"]["path"])))
+    produced += [(str(orig_gpt_dst), orig_gpt_dst), (str(uefi_dst), uefi_dst),
+                 (str(kernel_dst), kernel_dst), (str(abl_dst), abl_dst)]
+
+    opt_lines: list[str] = []
+    if args.xbl:
+        xbl_dst = opt_dir / f"xbl_{slot}.img"
+        opt_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(args.xbl, xbl_dst)
+        produced.append((str(xbl_dst), xbl_dst))
+        opt_lines.append(f"  {xbl_dst.relative_to(pack)} → xbl_{slot}（LUN1/LUN2 槽位对应；一般保持原机版本不刷）")
+    if args.xbl_config:
+        cfg_dst = opt_dir / f"xbl_config_{slot}.img"
+        opt_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(args.xbl_config, cfg_dst)
+        produced.append((str(cfg_dst), cfg_dst))
+        opt_lines.append(f"  {cfg_dst.relative_to(pack)} → xbl_config_{slot}（随 xbl 槽位；一般保持原机版本不刷）")
+    if args.stock_vbmeta:
+        vb_dst = opt_dir / "vbmeta_system_stock.img"
+        opt_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(args.stock_vbmeta, vb_dst)
+        produced.append((str(vb_dst), vb_dst))
+        opt_lines.append(f"  {vb_dst.relative_to(pack)} → 仅用于校验 OEM RoT 公钥，不刷入设备")
+
+    families = load_families()
+    family = profile_family(cfg)
+    fam = family_index(families).get(family or "", {})
+    hotkey = fam.get("fastboot_hotkey") or oem.get("fastboot_hotkey") or "vol_down"
+    hotkey_cn = _HOTKEY_LABELS.get(hotkey, hotkey)
+
+    def part_desc(label: str) -> str:
+        e = gpt_parts.get(label)
+        if e is None:
+            return f"（GPT 中未找到分区 {label}）"
+        byte_off = e.first_lba * sector_size
+        size_b = e.sectors * sector_size
+        return (
+            f"LUN4 分区 {label}：start_sector={e.first_lba}（字节偏移 0x{byte_off:X}），"
+            f"{e.sectors} 扇区 = {size_b} 字节"
+        )
+
+    fb_rel = None
+    if "fastboot_both" in gpt_res:
+        fb_rel = Path(gpt_res["fastboot_both"]["path"]).relative_to(pack)
+    fb_name = fb_rel.name if fb_rel else f"Fastboot_GPT_both4_{slot_u}.bin"
+
+    manifest_lines = [
+        "PABL-FB 伪回锁刷写文件清单",
+        "========================================",
+        f"设备档案   : {args.device}",
+        f"厂商家族   : {family or 'unknown'}",
+        f"活动槽位   : {slot_u}（取自原厂 GPT 的激活槽引导）",
+        f"生成时间   : {stamp}",
+        f"包目录     : {pack}",
+        "",
+        "本包所有文件均由 PABL 伪回锁工具在电脑上生成/整理，不会写入任何设备，请按下面的分区对应关系手动刷入。",
+        "",
+        "一、文件 → 分区对应",
+        "----------------------------------------",
+        "[1] LUN4 分区表（必须最先刷：把原厂 GPT 换成 noavb-rename 布局，vbmeta_a→xbmeta_a、pvmfw_a/b→qvmfw_a/b、pvmfw_avb→qvmfw_avb）",
+        "    LUN4_GPT/gpt_main4_noavb.bin        → LUN4 主 GPT（EDL 写到 LUN4 起始，扇区 0 起的 GPT 区域）",
+        "    LUN4_GPT/gpt_backup4_noavb.bin      → LUN4 备份 GPT（EDL 写到 LUN4 末尾）",
+        f"    LUN4_GPT/{fb_name:<26s} → fastboot 双边镜像（45056 字节）：fastboot flash partition:4 {fb_name}",
+        "    LUN4_GPT/orig_gpt_main4.bin         → 原厂 GPT 原件备份（恢复用，不要刷）",
+        "",
+        "[2] boot 分区：写 PABL-FB UEFI 镜像（会占用 Android 内核所在的 boot 分区）",
+        f"    文件 : boot/boot_{slot}_PABL-FB.img",
+        f"    目标 : boot_{slot}",
+        f"    位置 : {part_desc('boot_' + slot)}",
+        f"    EDL  : 直接把 boot/boot_{slot}_PABL-FB.img 写入 boot_{slot}",
+        f"    fastboot : fastboot flash boot boot/boot_{slot}_PABL-FB.img",
+        "    注意 : 原厂 boot.img 已另存为 boot/kernel_boot_stock.img，千万不要写进 boot 分区；",
+        "           它要在进入 PABL-FB 的 fastboot 之后用 `fastboot flash kernel_boot` 写入 trailing kernel 区。",
+        "",
+        "[3] abl 分区：保留 NO_AVB 路径的原厂签名 abl",
+        f"    文件 : abl/abl_{slot}.img",
+        "    目标 : abl_a 与 abl_b（建议两个槽都写，防止切换槽后回落到旧 abl）",
+        f"    位置 : {part_desc('abl_' + slot)}",
+        f"    EDL  : 写 abl_a、abl_b ← abl/abl_{slot}.img",
+        f"    fastboot : fastboot flashing unlock_critical && fastboot flash abl abl/abl_{slot}.img",
+        "",
+        "[4] 可选文件（未选则为空；一般保持原机版本，不需要刷）",
+        *([line for line in opt_lines] if opt_lines else ["    （本次未选择 xbl / xbl_config / 原厂 vbmeta_system）"]),
+        "",
+        "二、手动刷写顺序",
+        "----------------------------------------",
+        "1) 先备份原机（EDL 读回或 fastboot fetch）：原厂 GPT、boot_a/b、abl_a/b；至少保留 LUN4_GPT/orig_gpt_main4.bin。",
+        "2) 写 LUN4 GPT：EDL 写 gpt_main4_noavb.bin（主）与 gpt_backup4_noavb.bin（备份）；",
+        f"   或 fastboot：fastboot flash partition:4 LUN4_GPT/{fb_name}",
+        f"3) 写 abl_a、abl_b ← abl/abl_{slot}.img",
+        f"4) 写 boot_{slot} ← boot/boot_{slot}_PABL-FB.img",
+        f"5) 重启进入 PABL-FB fastboot（按住 [{hotkey_cn}]），然后执行：",
+        f"     fastboot getvar pabl-fb-version pabl-fb-device        # pabl-fb-device 应为 {args.device}",
+        "     fastboot flash kernel_boot boot/kernel_boot_stock.img",
+        "     fastboot oem set-primary-boot android",
+        "     fastboot oem noavb-orange 0        # 切换到伪装 GREEN/Locked（设备屏幕需用音量+/电源确认）",
+        "     fastboot oem verify-oem-rot        # 期望 result: PASS (OEM RoT active)",
+        "     fastboot getvar vb-mode noavb-orange oem-rot-status oem-rot-vbh-sha256 oem-rot-pk-sha256",
+        "     fastboot reboot",
+        "   PABL-FB 默认 vb-mode 即 noavb-green（伪装已回锁），第 5 步的 noavb-orange 0 只是显式确认一次。",
+        "6) 首次进入 Android 后捕获 VBH（本机型无静态 VBH，首次必须）：",
+        "     adb shell su -c 'pabld sync-vbh'",
+        "     adb shell su -c 'pabld status'",
+        "     adb shell 'cat /proc/bootconfig | grep -E \"verifiedbootstate|vbmeta\"'",
+        "   期望：ro.boot.verifiedbootstate=green、ro.boot.vbmeta.device_state=locked、ro.boot.vbmeta.digest == oem-rot-vbh-sha256。",
+        "",
+        "三、校验",
+        "----------------------------------------",
+        "每个文件的 SHA-256 见同目录 SHA256SUMS.txt。",
+    ]
+    manifest_path = pack / "刷写清单.txt"
+    manifest_path.write_text("\n".join(manifest_lines) + "\n", encoding="utf-8")
+
+    sums_lines = []
+    total = 0
+    for _, fpath in produced:
+        rel = fpath.relative_to(pack).as_posix()
+        sums_lines.append(f"{_sha256_file(fpath)}  {rel}  ({fpath.stat().st_size} B)")
+        total += fpath.stat().st_size
+    sums_path = pack / "SHA256SUMS.txt"
+    sums_path.write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
+    produced.append(("manifest", manifest_path))
+    produced.append(("sums", sums_path))
+
+    if args.json:
+        print(json.dumps({
+            "package_dir": str(pack),
+            "device": args.device,
+            "active_slot": slot_u,
+            "gpt": {k: gpt_res[k] for k in gpt_res if k != "_parsed_main"},
+            "files": [fpath.relative_to(pack).as_posix() for _, fpath in produced],
+            "manifest": str(manifest_path),
+            "total_bytes": total,
+        }, ensure_ascii=False, indent=2))
+        return 0
+    print(f"伪回锁刷写文件包已生成：{pack}")
+    print(f"设备档案   : {args.device}   活动槽位: {slot_u}")
+    for _, fpath in produced:
+        rel = fpath.relative_to(pack).as_posix()
+        print(f"  {rel}  ({fpath.stat().st_size} B)")
+    print(f"刷写清单   : {manifest_path}")
+    print("提示：请按《刷写清单.txt》里的分区对应关系手动刷入；工具未写入任何设备。")
     return 0
 
 
@@ -1130,6 +1380,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--serial", default=None)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_plan)
+
+    p = sub.add_parser("bundle", help="Export ready-to-flash pseudo-relock files named by partition")
+    p.add_argument("--device", required=True, help="Device profile '<soc>/<device>'")
+    p.add_argument("--uefi", required=True, help="Built PABL-FB UEFI boot image")
+    p.add_argument("--boot", required=True, help="Stock boot.img (trailing kernel)")
+    p.add_argument("--abl", required=True, help="Stock-signed NO_AVB-capable abl.img")
+    p.add_argument("--gpt", required=True, help="Stock gpt_main4.bin for the noavb-rename GPT")
+    p.add_argument("--xbl", default=None)
+    p.add_argument("--xbl-config", default=None)
+    p.add_argument("--stock-vbmeta", default=None)
+    p.add_argument("--slot", choices=("keep", "a", "b"), default="keep")
+    p.add_argument("--out-dir", default="")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_bundle)
 
     p = sub.add_parser("arm", help="Switch PABL-FB to spoofed GREEN/Locked (oem noavb-orange 0) and verify")
     p.add_argument("--serial", default=None)

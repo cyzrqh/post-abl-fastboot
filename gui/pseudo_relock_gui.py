@@ -438,7 +438,7 @@ class MainWindow(QMainWindow):
         self.tabs.setDocumentMode(True)
         outer.addWidget(self.tabs, 1)
 
-        # 精简版：只保留「准备 GPT」与「生成方案」两个窗口；
+        # 精简版：只保留「准备 GPT」与「生成刷写文件」两个窗口；
         # 分区刷入由用户拿到生成的文件后自行执行，因此不再提供设备探测/执行回锁/验证/支持机型页。
         self._build_gpt_page()
         self._build_plan_page()
@@ -585,7 +585,7 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(18, 16, 18, 16)
         lay.setSpacing(12)
 
-        box = QGroupBox("③ 按机型生成刷写 / 回锁方案")
+        box = QGroupBox("② 生成伪回锁刷写文件（按分区命名，手动刷入）")
         form = QFormLayout(box)
         form.setLabelAlignment(Qt.AlignRight)
         form.setHorizontalSpacing(12)
@@ -594,18 +594,20 @@ class MainWindow(QMainWindow):
         self.plan_device = QComboBox()
         form.addRow("机型档案", self.plan_device)
 
-        self.plan_uefi = FilePicker("选择 UEFI 固件镜像", placeholder="已构建好的 uefi_<机型>_*_v4.img（必需）")
+        self.plan_uefi = FilePicker("选择 UEFI 固件镜像", placeholder="PABL-FB 的 UEFI 镜像（如 PABL-FB_NP05J_*.img，必需）")
         self.plan_boot = FilePicker("选择 boot.img", "镜像 (*.img);;所有文件 (*.*)", placeholder="原机 boot.img（必需）")
         self.plan_abl = FilePicker("选择 NO_AVB abl 镜像", placeholder="适配过的 abl.img（必需）")
         self.plan_xbl = FilePicker("选择 xbl.img（可选）", "镜像 (*.img *.bin);;所有文件 (*.*)", placeholder="可选")
         self.plan_xbl_cfg = FilePicker("选择 xbl_config.img（可选）", "镜像 (*.img *.bin);;所有文件 (*.*)", placeholder="可选")
-        self.plan_gpt = FilePicker("选择 gpt_main4.bin（可选）", "GPT (*.bin);;所有文件 (*.*)", placeholder="可选：填入后方案里会包含 LUN4 GPT 阶段")
+        self.plan_gpt = FilePicker("选择原厂 gpt_main4.bin", "GPT (*.bin);;所有文件 (*.*)", placeholder="必需：原厂 LUN4 GPT（生成 noavb-rename GPT 用）")
         self.plan_vbmeta = FilePicker("选择原厂 vbmeta_system.img（可选）", "镜像 (*.img);;所有文件 (*.*)", placeholder="可选：用于校验 OEM RoT 公钥")
 
+        self.plan_out = FilePicker("选择输出目录", mode="dir", placeholder="留空 = 输出到 UEFI 镜像所在目录")
         for label, w in (
             ("UEFI 镜像 *", self.plan_uefi),
-            ("boot.img *", self.plan_boot),
+            ("原厂 boot.img *", self.plan_boot),
             ("abl.img *", self.plan_abl),
+            ("输出目录", self.plan_out),
         ):
             form.addRow(label, w)
 
@@ -642,36 +644,21 @@ class MainWindow(QMainWindow):
 
         self.plan_opt_toggle.toggled.connect(_toggle_opts)
 
-        row = QHBoxLayout()
-        row.setSpacing(10)
-        row.addWidget(QLabel("传输通道"))
-        self.plan_transport = QComboBox()
-        self.plan_transport.addItem("自动判断", "auto")
-        self.plan_transport.addItem("fastboot", "fastboot")
-        self.plan_transport.addItem("adb（Android 系统内）", "adb")
-        self.plan_transport.addItem("EDL（9008 深度刷机）", "edl")
-        self.plan_transport.setFixedWidth(200)
-        row.addWidget(self.plan_transport)
-        row.addWidget(QLabel("序列号"))
-        self.plan_serial = QLineEdit()
-        self.plan_serial.setPlaceholderText("留空 = 自动")
-        self.plan_serial.setFixedWidth(180)
-        row.addWidget(self.plan_serial)
-        row.addStretch(1)
-        form.addRow("执行设置", row)
-
         btns = QHBoxLayout()
-        self.plan_run_btn = QPushButton("生成刷写方案")
+        self.plan_run_btn = QPushButton("生成刷写文件")
         self.plan_run_btn.setObjectName("primary")
         self.plan_run_btn.clicked.connect(self._run_plan)
         btns.addWidget(self.plan_run_btn)
         btns.addStretch(1)
         form.addRow("", btns)
-        self.plan_banner = banner_label("方案会把备份检查 → LUN4 GPT → 刷写 uefi/abl/boot → 回锁 的完整命令按顺序列出来。")
+        self.plan_banner = banner_label(
+            "会输出按分区命名的刷写文件包（LUN4 GPT / boot_<槽位> 的 PABL-FB UEFI 镜像 / abl / 原厂 kernel_boot）"
+            "和中文《刷写清单.txt》，只生成文件，不刷入设备。"
+        )
         form.addRow("", self.plan_banner)
         lay.addWidget(box)
         lay.addStretch(1)
-        self._add_tab(page, "生成方案")
+        self._add_tab(page, "生成刷写文件")
 
     # -------------------------------------------------------------- page: arm
     def _build_arm_page(self) -> None:
@@ -1036,30 +1023,39 @@ class MainWindow(QMainWindow):
         parts.append("产物已写入输出目录，详见日志。")
         self.set_banner(self.gpt_banner, "  ".join(parts), "ok")
 
-    # ------------------------------------------------------------- plan logic
+    # ------------------------------------------------------ bundle logic
     def _run_plan(self) -> None:
         device = self.plan_device.currentData()
         if not device:
             QMessageBox.warning(self, "缺少机型", "没有可用的机型档案，请确认 config/devices 下有设备配置。")
             return
-        for label, picker in (("UEFI 镜像", self.plan_uefi), ("boot.img", self.plan_boot), ("abl.img", self.plan_abl)):
+        for label, picker in (
+            ("UEFI 镜像", self.plan_uefi),
+            ("原厂 boot.img", self.plan_boot),
+            ("abl.img", self.plan_abl),
+            ("原厂 gpt_main4.bin", self.plan_gpt),
+        ):
             p = picker.path()
             if not p:
-                QMessageBox.warning(self, "缺少必需文件", f"请选择 {label}。")
+                QMessageBox.warning(self, "缺少必需文件", f"请选择 {label}（点开「显示可选文件」填写 gpt_main4.bin）。")
                 return
             if not Path(p).is_file():
                 QMessageBox.warning(self, "文件不存在", f"{label} 不存在：\n{p}")
                 return
+        out_dir = self.plan_out.path()
+        if out_dir and not Path(out_dir).is_dir():
+            QMessageBox.warning(self, "目录不存在", f"输出目录不存在：\n{out_dir}")
+            return
         args = [
-            "plan", "--device", device,
+            "bundle", "--device", device,
             "--uefi", self.plan_uefi.path(),
             "--boot", self.plan_boot.path(),
             "--abl", self.plan_abl.path(),
+            "--gpt", self.plan_gpt.path(),
         ]
         for flag, picker in (
             ("--xbl", self.plan_xbl),
             ("--xbl-config", self.plan_xbl_cfg),
-            ("--gpt", self.plan_gpt),
             ("--stock-vbmeta", self.plan_vbmeta),
         ):
             p = picker.path()
@@ -1068,19 +1064,23 @@ class MainWindow(QMainWindow):
                     QMessageBox.warning(self, "文件不存在", f"找不到文件：\n{p}")
                     return
                 args += [flag, p]
+        if out_dir:
+            args += ["--out-dir", out_dir]
         self._remember("last_profile", str(device))
-        args += ["--transport", self.plan_transport.currentData()]
-        serial = self.plan_serial.text().strip()
-        if serial:
-            args += ["--serial", serial]
-        self.set_banner(self.plan_banner, "正在生成方案…", "info")
-        self.run_job(args, f"生成刷写方案（{device}）", self._on_plan_done)
+        self.set_banner(self.plan_banner, "正在生成伪回锁刷写文件…", "info")
+        self.run_job(args, f"生成伪回锁刷写文件（{device}）", self._on_plan_done)
 
     def _on_plan_done(self, rc: int, out: str) -> None:
         if rc != 0:
             self.set_banner(self.plan_banner, "生成失败：" + short_error(out), "fail")
             return
-        self.set_banner(self.plan_banner, "方案已生成 ✔ 完整命令见下方日志（包含备份、LUN4 GPT、刷写、回锁阶段）。", "ok")
+        m = re.search(r"伪回锁刷写文件包已生成：(.+)", out)
+        where = m.group(1).strip() if m else "输出目录"
+        self.set_banner(
+            self.plan_banner,
+            f"刷写文件已生成 ✔ 输出目录：{where}（按分区命名；对应关系见该目录下的《刷写清单.txt》，工具不会自动刷入设备）。",
+            "ok",
+        )
 
     # -------------------------------------------------------------- arm logic
     def _arm_dry(self) -> None:
