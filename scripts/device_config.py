@@ -10,7 +10,10 @@ import shlex
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+if getattr(sys, "frozen", False):
+    ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)).resolve()
+else:
+    ROOT = Path(__file__).resolve().parent.parent
 DEVICES_DIR = ROOT / "config" / "devices"
 
 BOOTIMG_V4_CMDLINE_MAX_BYTES = 1535

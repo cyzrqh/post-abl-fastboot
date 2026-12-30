@@ -1,0 +1,215 @@
+{
+  "schema": 1,
+  "description": "PABL-FB pseudo-relock (NO_AVB GREEN/Locked) vendor family and target matrix. Adapted device profiles are discovered at runtime from config/devices/<soc>/<device>.json; this file only declares vendor families, SoC/platform availability and per-family pseudo-relock notes.",
+  "spoof_bootconfig": {
+    "androidboot.verifiedbootstate": "green",
+    "androidboot.vbmeta.device_state": "locked",
+    "androidboot.vbmeta.digest": "<sha256 of the stock vbmeta chain, i.e. oem-rot-vbh-sha256>",
+    "androidboot.vbmeta.size": "<stock vbmeta chain size, i.e. oem-rot-vbh-size>"
+  },
+  "soc_matrix": {
+    "sm8750": {
+      "marketing": "Snapdragon 8 Elite",
+      "silicon_overlay": "Sm8750",
+      "package": "PakalaPkg",
+      "status": "supported"
+    },
+    "sm8735": {
+      "marketing": "SM8735 (Redmi Turbo 4 Pro)",
+      "silicon_overlay": "Sm8750",
+      "package": "PakalaPkg",
+      "status": "supported"
+    },
+    "sm8650": {
+      "marketing": "Snapdragon 8 Gen 3",
+      "silicon_overlay": null,
+      "package": null,
+      "status": "needs-silicon-layer"
+    },
+    "sm8550": {
+      "marketing": "Snapdragon 8 Gen 2",
+      "silicon_overlay": null,
+      "package": null,
+      "status": "needs-silicon-layer"
+    },
+    "sm8475": {
+      "marketing": "Snapdragon 8+ Gen 1",
+      "silicon_overlay": "Sm8450",
+      "package": "WaipioPkg",
+      "status": "supported-reference-only-non-noavb"
+    }
+  },
+  "families": [
+    {
+      "id": "xiaomi",
+      "label": "小米 / 红米 / POCO (Xiaomi / Redmi)",
+      "match_tokens": [
+        "xiaomi",
+        "redmi",
+        "poco"
+      ],
+      "oem_library": "xiaomi",
+      "fastboot_hotkey": "vol_up_down",
+      "pseudo_relock": {
+        "supported": true,
+        "via": "NO_AVB GREEN (spoofed GREEN/Locked KeyMint BootState + bootconfig)",
+        "generic_rules": [
+          "需 NO_AVB 可用：GPT 采用零空洞更名布局（vbmeta_a->xbmeta_a，pvmfw_a/b->qvmfw_a/b），物理解锁态保存在 RPMB 时由 PABL-FB 直接读取",
+          "HyperOS 4 部分版本的原厂 abl 已移除 NO_AVB 路径，必须换回仍保留 LoadImageAndAuthVB1 / NO_AVB 的官方签名旧版 abl（只换 abl，xbl 保持原机版本）",
+          "需要 OemPlatformLibXiaomi（first-stage init avb 位清除、has_xiaomi_miproduct_noavb_patch）",
+          "VBH 基线：首次安装用 no_avb_vbh 静态回退，或系统内用 pabld capture-vbh / 全量 OTA 捕获原厂整链"
+        ]
+      },
+      "targets": [
+        {
+          "series": "Xiaomi 15 / 15 Pro / 15 Ultra",
+          "soc": "sm8750",
+          "status": "adapted",
+          "profiles": [
+            "sm8750/xiaomi-dada",
+            "sm8750/xiaomi-haotian",
+            "sm8750/xiaomi-xuanyuan"
+          ]
+        },
+        {
+          "series": "Redmi K90 / K90 Ultra",
+          "soc": "sm8750",
+          "status": "adapted",
+          "profiles": [
+            "sm8750/xiaomi-annibale",
+            "sm8750/xiaomi-warsaw"
+          ]
+        },
+        {
+          "series": "Xiaomi Pad 8 Pro",
+          "soc": "sm8750",
+          "status": "adapted",
+          "profiles": [
+            "sm8750/xiaomi-piano"
+          ]
+        },
+        {
+          "series": "Redmi Turbo 4 Pro",
+          "soc": "sm8735",
+          "status": "adapted",
+          "profiles": [
+            "sm8735/xiaomi-onyx"
+          ]
+        },
+        {
+          "series": "Xiaomi 12S",
+          "soc": "sm8475",
+          "status": "adapted-non-noavb",
+          "profiles": [
+            "sm8475/xiaomi-mayfly"
+          ],
+          "notes": "supports_no_avb=false，仅 AVB2 Passthrough，不提供伪回锁"
+        },
+        {
+          "series": "其他 HyperOS 设备（8 Elite 及更新平台）",
+          "soc": "sm8750",
+          "status": "needs-adaptation",
+          "notes": "按 docs/adaptation/new-device-guide.md 建档，OEM 库复用 OemPlatformLibXiaomi"
+        }
+      ]
+    },
+    {
+      "id": "redmagic",
+      "label": "红魔 (RedMagic / nubia)",
+      "match_tokens": [
+        "redmagic",
+        "red magic",
+        "nubia"
+      ],
+      "oem_library": null,
+      "fastboot_hotkey": "vol_down",
+      "pseudo_relock": {
+        "supported": true,
+        "via": "NO_AVB GREEN/Locked（PakalaPkg，与小米/拯救者同一路径；首次装后需拍照捕获 VBH）",
+        "generic_rules": [
+          "红魔 10 系列已有 sm8750/nubia-rm10 设备档案（上游并入，含 PakalaPkg Device/nubia-rm10 覆盖层）",
+          "红魔电竞平板 3 Pro（NP05J）已建档 sm8750/nubia-np05j：由 RedMagicOS 11.0.17 的 9008 线刷包拆出 uefi/abl/xbl/boot，生成 Device/nubia-np05j 覆盖层（270 个文件），内存映射取自 xbl_config FDT",
+          "SM8650（红魔 9 系列、拯救者 TB710FU）与 SM8550（红魔 8 系列）仍缺硅片层，暂不支持"
+        ]
+      },
+      "targets": [
+        {
+          "series": "红魔电竞平板 3 Pro (NP05J)",
+          "soc": "sm8750",
+          "status": "adapted",
+          "notes": "已适配 PakalaPkg（Device/nubia-np05j 覆盖层：2400x1504 面板、xbl_config 内存映射、NP05J 原厂 DXE/RawFiles）；无静态 VBH，首次安装后用 pabld sync-vbh 或全量 OTA 捕获",
+          "profiles": [
+            "sm8750/nubia-np05j"
+          ]
+        },
+        {
+          "series": "红魔 10 系列",
+          "soc": "sm8750",
+          "status": "adapted",
+          "notes": "已适配 PakalaPkg；无静态 VBH，首次安装后用 pabld sync-vbh 或全量 OTA 捕获",
+          "profiles": [
+            "sm8750/nubia-rm10"
+          ]
+        },
+        {
+          "series": "红魔 9 系列",
+          "soc": "sm8650",
+          "status": "blocked-soc",
+          "notes": "仓库无 Sm8650 硅片层，需先新增"
+        },
+        {
+          "series": "红魔 8 系列",
+          "soc": "sm8550",
+          "status": "blocked-soc",
+          "notes": "仓库无 Sm8550 (Kalama) 平台层，需先新增"
+        }
+      ]
+    },
+    {
+      "id": "legion",
+      "label": "拯救者 (Lenovo Legion)",
+      "match_tokens": [
+        "lenovo",
+        "legion",
+        "tb5",
+        "tb7",
+        "tb3",
+        "拯救者"
+      ],
+      "oem_library": "lenovo",
+      "fastboot_hotkey": "vol_down",
+      "pseudo_relock": {
+        "supported": true,
+        "via": "NO_AVB GREEN (spoofed GREEN/Locked KeyMint BootState + bootconfig)",
+        "generic_rules": [
+          "OemPlatformLibLenovo 能力开关（oemowninfo / RPMB OemRegion / BoardIdDxe / BL_UNLOCK_SN1-2 / Wi-Fi-only 无 IMEI）按机型分别在设备目录 PcdsFixedAtBuild.dsc.inc 中开启",
+          "联想机型解锁态与区域锁来自 RPMB DeviceInfo 扩展（+0x0CC8 OemRegionInfo）与 devinfo 分区，伪回锁期间不得改写 RPMB",
+          "VBH 基线默认不写入静态回退（无 no_avb_vbh 字段），首次伪回锁后需在系统内用 pabld capture-vbh / 全量 OTA 捕获整链 VBH，或按机型固件版本补写 no_avb_vbh",
+          "其他拯救者平板先核对 SoC：SM8750 复用 PakalaPkg + OemPlatformLibLenovo；SM8650/SM8550/SM8475 需对应硅片层或参考实现"
+        ]
+      },
+      "targets": [
+        {
+          "series": "拯救者 Y900 13\" (TB522FU / mojito)",
+          "soc": "sm8750",
+          "status": "adapted",
+          "profiles": [
+            "sm8750/lenovo-tb522"
+          ]
+        },
+        {
+          "series": "TB710FU",
+          "soc": "sm8650",
+          "status": "partial-reference",
+          "notes": "仅文档记录能力开关差异（无 oemowninfo 分区），仓库无独立设备档案与硅片层"
+        },
+        {
+          "series": "其他拯救者平板",
+          "soc": "sm8650",
+          "status": "needs-adaptation",
+          "notes": "按 docs/adaptation/lenovo.md 快速适配步骤与 new-device-guide 建档"
+        }
+      ]
+    }
+  ]
+}

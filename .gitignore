@@ -40,3 +40,9 @@ __pycache__/
 *.log
 .DS_Store
 Thumbs.db
+
+# GUI runtime and local screenshots
+/gui/_runtime/
+/gui/_shots/
+__pycache__/
+/gui/_build/
