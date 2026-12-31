@@ -818,21 +818,40 @@ def cmd_bundle(args: argparse.Namespace) -> int:
             return f"未找到分区 {label}"
         return f"start_sector={e.first_lba} (0x{e.first_lba * sector_size:X}), {e.sectors} 扇区"
 
+    has_static_vbh = isinstance(cfg.get("no_avb_vbh"), dict) and bool(cfg["no_avb_vbh"].get("digest_sha256"))
+
     print(f"伪回锁刷写文件已生成：{pack}")
     print(f"设备档案 : {args.device}   活动槽位: {slot_u}   输出为单层平铺文件（无子目录/清单/备份）")
     for fpath in produced:
         print(f"  {fpath.name}  ({fpath.stat().st_size} B)")
     print()
     print("对应分区：")
-    print("  gpt_both4_noavb.bin     → LUN4 GPT（主+备合一，45,056 字节）：fastboot flash partition:4，或 EDL 整块写 LUN4 分区表")
-    print(f"  boot_{slot}_PABL-FB.img → boot_{slot}（{part_desc('boot_' + slot)}）")
-    print(f"  abl_{slot}.img          → abl_a 与 abl_b（{part_desc('abl_' + slot)}）")
+    print("  gpt_both4_noavb.bin     → LUN4 GPT（主+备合一，45,056 字节）：原厂 Fastboot 执行 fastboot flash partition:4，或 EDL 整块写 LUN4 分区表")
+    print(
+        f"  boot_{slot}_PABL-FB.img → boot_{slot}（{part_desc('boot_' + slot)}）："
+        "原厂 Fastboot 首次安装执行 fastboot flash boot；设备已装 PABL-FB 时改用 fastboot flash pabl_fb 更新（自动检测活动槽位、保留尾随内核）"
+    )
+    print(
+        f"  abl_{slot}.img          → abl_a 与 abl_b（{part_desc('abl_' + slot)}）："
+        "原厂 Fastboot 执行 fastboot flash abl；在 PABL-FB 内刷写须先 fastboot flashing unlock_critical"
+    )
     print(f"  xbl_{slot}.img          → xbl_{slot}（及 xbl_config_{slot}；LUN1/LUN2 对应槽位）")
-    print(f"  kernel_boot_stock.img   → 进 PABL-FB fastboot 后 fastboot flash kernel_boot（尾随内核）")
+    print(
+        "  kernel_boot_stock.img   → 进 PABL-FB 后写入尾随内核："
+        "fastboot flash boot <原厂 boot.img>（或等价的 fastboot flash kernel_boot <原厂 boot.img>）"
+    )
     if args.xbl_config:
         print(f"  xbl_config_{slot}.img   → xbl_config_{slot}（随 xbl 配套）")
     if args.stock_vbmeta:
         print("  vbmeta_system_stock.img → 不刷，仅校验 OEM RoT 公钥")
+    print()
+    print("刷写顺序（与 docs/quick-start.md 一致）：")
+    print(f"  1) 原厂 Fastboot（已解锁 Bootloader）：fastboot flash abl <abl_{slot}.img> → fastboot flash boot <boot_{slot}_PABL-FB.img> → fastboot flash partition:4 gpt_both4_noavb.bin")
+    print(f"     （仅在当前设备必须配套 xbl 才走 NO_AVB 时才追加 fastboot flash xbl <xbl_{slot}.img>）")
+    print(f"  2) 重启进入 PABL-FB：fastboot flash boot <原厂 boot.img>（或 fastboot flash kernel_boot <原厂 boot.img>；两者等价，均自动检测活动槽位）")
+    print("  3) 可选：fastboot oem set-primary-boot android 设为默认启动 Android（也可在 PABL 设置的「默认启动系统」里切换）")
+    if not has_static_vbh:
+        print("  4) 该档案没有静态 VBH 基线：首次进入系统后执行 pabld sync-vbh（或跑一次完整 OTA），否则 verify-oem-rot 不会返回 PASS")
     print(f"进 PABL-FB 热键：{hotkey_cn}")
     return 0
 

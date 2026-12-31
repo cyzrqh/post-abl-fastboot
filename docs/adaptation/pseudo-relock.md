@@ -67,14 +67,11 @@
 
 不想敲命令时直接用单文件程序：双击工作区根目录的 **`PABL伪回锁工具.exe`**（构建产物同份位于 `pabl_fb/output/exe/`）。exe 约 37 MB，已内嵌 Python 运行时、PySide6、`scripts/pseudo_relock.py` 后端与 `config/`、`partition_table/`，拷到任何 Windows 10/11 机器无需安装 Python 即可运行，运行时只依赖系统的 `fastboot` / `adb`（platform-tools）。源码方式也可双击 `gui/pabl_fb` 下的 `gui/run_gui.bat`（需 `gui/_runtime` 里的 PySide6），所有操作仍调用 `scripts/pseudo_relock.py`：
 
-| 标签页 | 作用 | 对应子命令 |
+当前界面只保留一个页签「生成刷写文件」（运行日志面板在右侧；文件框与输出目录均支持从资源管理器拖入，只生成文件、不刷设备）：
+
+| 页签 | 作用 | 对应子命令 |
 | --- | --- | --- |
-| 设备探测 | 连接设备一键判定是否已伪回锁，或导入 `fastboot getvar all` 文本离线判定 | `probe` |
-| 准备 GPT | 选原厂 `gpt_main4.bin` 一键生成 noavb-rename 三件套（主/备/fastboot-both） | `prepare-gpt` |
-| 生成方案 | 选机型档案 + UEFI / boot / abl（可选 xbl / gpt / vbmeta）生成完整刷写回锁方案 | `plan` |
-| 执行回锁 | 先试运行读取 vb-mode，再弹窗确认序列号后一键切换伪装 GREEN/Locked 并验证 | `arm` |
-| 验证状态 | ADB 直连验证 `/proc/bootconfig` 与 OEM RoT，或验证离线 bootconfig 文件 | `verify` |
-| 支持机型 | 展示已建档设备档案、NO_AVB 与伪回锁就绪度、静态 VBH 摘要 | `profiles --json` |
+| 生成刷写文件 | 选机型档案 + UEFI 镜像 / 原厂 `boot.img` / `abl.img` / `xbl.img` / 原厂 `gpt_main4.bin`（`xbl_config`、原厂 `vbmeta_system` 可选），输出单层平铺、按分区命名的刷写文件（主+备合一的单文件 GPT 与各分区镜像） | `bundle` |
 
 重新打包（改动 `gui/pseudo_relock_gui.py` 或 `scripts/`、`config/` 后）：在 `pabl_fb` 目录执行
 
@@ -107,7 +104,14 @@ python scripts/pseudo_relock.py profiles --family legion --json
 python scripts/pseudo_relock.py probe
 python scripts/pseudo_relock.py probe --vars-file getvar_dump.txt --json
 
-# 3) 由原厂 gpt_main4.bin 生成零空洞 noavb-rename GPT（主/备/fastboot-both 三件套）
+# 3) 一步生成伪回锁刷写文件（GUI「生成刷写文件」页调用的就是这个命令）
+#    输出到 PABL伪回锁刷写文件_<device>_<YYYYmmdd-HHMMSS>/（单层平铺）：
+#    gpt_both4_noavb.bin、boot_<slot>_PABL-FB.img、kernel_boot_stock.img、abl_<slot>.img、xbl_<slot>.img（+可选 xbl_config/vbmeta）
+python scripts/pseudo_relock.py bundle --device sm8750/lenovo-tb322 `
+  --uefi PABL-FB_TB322_*.img --boot boot.img --abl abl.img --xbl xbl.elf --gpt gpt_main4.bin `
+  --out-dir out_pack
+
+# 3b) 由原厂 gpt_main4.bin 生成零空洞 noavb-rename GPT（主/备/fastboot-both 三件套；bundle 已内置）
 python scripts/pseudo_relock.py prepare-gpt --gpt gpt_main4.bin --slot keep --out-dir out_gpt --with-backup --fastboot-both
 
 # 4) 生成完整刷入 + 伪回锁命令计划（不自动执行，按设备连接状态选择传输通道）
@@ -128,8 +132,8 @@ python scripts/pseudo_relock.py verify --serial <SERIAL> --run-oem-rot --stock-v
 1. `preflight`：只读备份 `raw_boot_<slot>`、`partition:4`、`abl_<slot>`，核对 `product` / `current-slot` / `unlocked` / `vb-mode`。
 2. `gpt-prepare` / `gpt-flash`：`prepare-gpt` 产出 45056 字节 `Fastboot_GPT_both4_<SLOT>.bin`，由 `fastboot flash partition:4` 写入（ADB 通道由 `flash_pabl_android.py --gpt-mode noavb-rename` 一次完成）。
 3. `abl`：`fastboot flashing unlock_critical` 后刷入保留 NO_AVB 路径的原厂签名 `abl`。
-4. `pabl-install`：ADB 通道调用 `scripts/flash_pabl_android.py`（默认 dry-run，第二次带 `--apply --confirm-serial` 才落盘）；Fastboot/EDL 通道刷 `boot` 为 PABL-FB UEFI 镜像。
-5. `trailing-kernel`：`fastboot flash kernel_boot <stock boot.img>` + `fastboot oem set-primary-boot android`。
+4. `pabl-install`：ADB 通道调用 `scripts/flash_pabl_android.py`（默认 dry-run，第二次带 `--apply --confirm-serial` 才落盘）；Fastboot/EDL 通道刷 `boot` 为 PABL-FB UEFI 镜像。设备已装 PABL-FB 时更新前段镜像用 `fastboot flash pabl_fb <firmware.img>`（自动检测活动槽位、保留尾随内核，并校验镜像头 `pabl_fb.device=` 与当前设备一致）。
+5. `trailing-kernel`：`fastboot flash kernel_boot <stock boot.img>`（或等价的 `fastboot flash boot <stock boot.img>`）+ `fastboot oem set-primary-boot android`。
 6. `pseudo-relock`：`fastboot oem noavb-orange 0`（需要设备屏幕 Volume + Power 确认）+ `fastboot oem verify-oem-rot`。
 7. `vbh-capture`（仅档案无静态 `no_avb_vbh` 时出现）：系统内 `adb shell su -c 'pabld sync-vbh'` 或执行一次全量 OTA。
 8. `verify`：`oem verify-oem-rot` + `pseudo_relock.py verify --run-oem-rot`。
