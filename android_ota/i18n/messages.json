@@ -60,8 +60,8 @@
     },
     "inst.capturing_pinned": {
       "target": "shell",
-      "en-US": "- Capturing working NO_AVB abl/xbl from active slot into pinned/...",
-      "zh-CN": "- 正在从当前活动槽抓取可用的 NO_AVB abl/xbl 至 pinned/..."
+      "en-US": "- Capturing configured pinned partitions from active slot into pinned/...",
+      "zh-CN": "- 正在从当前活动槽抓取已配置的固定分区至 pinned/..."
     },
     "inst.full_ota_ready": {
       "target": "shell",
@@ -73,6 +73,16 @@
       "en-US": "! Warning: capture-pinned could not run in installer; daemon will retry at boot.",
       "zh-CN": "! 警告：安装阶段未能抓取固定分区，守护进程将在开机时自动重试。"
     },
+    "inst.pabl_not_installed": {
+      "target": "shell",
+      "en-US": "! WARNING: PABL-FB is not installed on the active slot ({1}).",
+      "zh-CN": "! 警告：当前活动槽位未安装 PABL-FB（{1}）。"
+    },
+    "inst.pabl_not_installed_hint": {
+      "target": "shell",
+      "en-US": "! Flash PABL-FB to boot first; OTA protection and other WebUI features remain disabled until PABL-FB is installed.",
+      "zh-CN": "! 请先将 PABL-FB 刷入 boot 分区；在安装 PABL-FB 前，OTA 保护与 WebUI 其他功能将保持禁用并隐藏。"
+    },
     "inst.data_ready": {
       "target": "shell",
       "en-US": "- Data directory ready: /data/adb/pabl_ota",
@@ -80,13 +90,13 @@
     },
     "inst.inc_ota_hint1": {
       "target": "shell",
-      "en-US": "- For immediate Incremental OTA on the current OS build, import genuine unmodified stock abl/xbl via:",
-      "zh-CN": "- 若需在当前系统版本立即使用增量 OTA，请通过以下命令导入纯净原厂 abl/xbl："
+      "en-US": "- For immediate Incremental OTA on the current OS build, import genuine unmodified stock images for your pinned partitions via:",
+      "zh-CN": "- 若需在当前系统版本立即使用增量 OTA，请通过以下命令导入固定分区的纯净原厂镜像："
     },
     "inst.inc_ota_hint2": {
       "target": "shell",
-      "en-US": "  pabld init-baseline --stock-abl <clean_abl.img> --stock-xbl <clean_xbl.img>",
-      "zh-CN": "  pabld init-baseline --stock-abl <clean_abl.img> --stock-xbl <clean_xbl.img>"
+      "en-US": "  pabld init-baseline --stock-abl <clean_abl.img> [--stock-xbl <clean_xbl.img>]",
+      "zh-CN": "  pabld init-baseline --stock-abl <clean_abl.img> [--stock-xbl <clean_xbl.img>]"
     },
     "inst.no_dirty_stock": {
       "target": "shell",
@@ -212,6 +222,16 @@
       "target": "c",
       "en-US": "Active ROM disabled AVB or lacks a valid VBHash chain (empty/zero digest). Open PABL-FB OTA Bridge WebUI to rebuild VBHash.",
       "zh-CN": "当前系统已禁用 AVB 或缺少有效的 VBHash 校验链（摘要为空或全零）。请打开 PABL-FB OTA 桥接 WebUI 执行一键修复。"
+    },
+    "notify.pabl_missing_title": {
+      "target": "c",
+      "en-US": "PABL-FB Not Installed",
+      "zh-CN": "未安装 PABL-FB"
+    },
+    "notify.pabl_missing_body": {
+      "target": "c",
+      "en-US": "PABL-FB was not detected on the active boot slot. Flash PABL-FB first; OTA protection and module features are inactive.",
+      "zh-CN": "当前活动槽位未检测到 PABL-FB。请先刷入 PABL-FB，在此之前 OTA 保护与模块其他功能不可用。"
     }
   }
 }

@@ -9,14 +9,17 @@
 ```text
 .
 ├── .github/workflows/
-│   └── build.yml         # GitHub Actions Ubuntu 24.04 + LLVM-14 自动构建与 Draft Release 工作流
+│   ├── build-firmware.yml # 独立固件构建工作流（支持手动指定机型与 workflow_call 复用，不连带构建 OTA 模块）
+│   ├── build-ota.yml      # 独立 Android OTA Bridge 模块构建与宿主单测工作流（支持手动触发与 workflow_call 复用）
+│   ├── nightly.yml        # UTC+8 00:00 定时增量 Nightly 调度与滚动 nightly Pre-release 发布工作流
+│   └── release.yml        # 统一正式发布编排工作流（并行复用固件与 OTA 工作流，打 Tag、发 Draft Release 并同步 update.json）
 ├── config/devices/
 │   ├── qcom_dxe_guids.json       # 跨机型共享的高通闭源 DXE 驱动目录名与 FILE_GUID 注册表
 │   └── <soc>/<device>.json       # 声明式设备构建、固件提取基线、OEM 能力与自动化校验配置
 ├── docs/                 # 分类技术文档
 ├── src_overlay/          # 覆盖至 mu_aloha_platforms 的平台配置、源码修改、补丁与设备 DXE
 │   ├── Platforms/
-│   │   ├── AndromedaPkg/ # FB 3x 字体、开源 HII FontDxe、SimpleFbDxe D-Cache flush、BDS 直通 LinuxLoader
+│   │   ├── AndromedaPkg/ # FB 3x 字体、开源 HII FontDxe、SimpleFbDxe D-Cache flush、BDS 直通 LinuxLoade
 │   │   ├── PakalaPkg/    # SM8750 平台包与 Device/<vendor>-<model>/ 设备目录
 │   │   └── QcomModulePkg/# Core（LinuxLoader / Fastboot UI / TrailingBoot）与 OemPlatformLib
 │   ├── Silicon/QC/Sm8750/
@@ -26,10 +29,12 @@
 │   ├── init_mu_submodules.sh     # 浅克隆锁定提交的 mu_aloha_platforms 与 15 个必需子模块（跳过冗余嵌套历史）
 │   ├── requirements.lock.txt     # 锁定的 Python 3.11 依赖版本清单
 │   ├── device_config.py          # 解析并导出 config/devices/<soc>/<device>.json 配置
-│   ├── build.sh                  # 统一构建派发器（解析目标列表、校验冲突、串行调度设备与 OTA 模块、日志留存）
-│   ├── build_device.sh           # 单设备固件构建脚本（同步 src_overlay、BootShim、镜像打包与 update.json）
+│   ├── build.sh                  # 唯一构建入口与派发器（全局 flock 锁与状态查询、目标解析、冲突校验、串行调度与日志留存）
+│   ├── build_device.sh           # 单设备固件内部构建脚本（由 build.sh 调度；同步 src_overlay、BootShim、镜像打包与 update.json）
 │   ├── generate_update_json.py   # 读取 VERSION、提交计数与镜像 SHA-256 生成 update.json
 │   ├── package_release.py        # 按设备配置整理 dist 发布目录并打包 _intermediates.zip
+│   ├── ci_plan.py                # CI 矩阵解析与 Nightly 路径变更分类器（区分单设备、平台/SoC 共享、全量固件与 OTA 模块）
+│   ├── ci_nightly_publish.py     # 滚动 nightly Pre-release 增量发布助手（保留未变更机型资产、清理旧日期产物并合并 SHA256SUMS.txt）
 │   ├── gpt_tool.py               # LUN4 GPT4 解析、CRC32 校验修复、差异比对与零空洞更名（noavb-rename / restore）工具
 │   ├── no_avb_preinit.c          # 独立 AArch64 预初始化助手（用于 NO_AVB 场景二阶段 fstab 绑定）
 │   ├── verify_rebuilt_images.py  # 按设备配置驱动的多维度校验脚本（Core + OEM 能力矩阵 + 硬件补丁）
@@ -67,12 +72,13 @@ output/
     └── <soc>/<device>/                      # 执行 package_release.py 后生成的精简发布包
 ```
 
-统一构建入口 `scripts/build.sh` 为构建派发器，通过逗号分隔的 `--target <t1,t2,...>` 串行调度具体目标，底层分别调用 `scripts/build_device.sh --device <soc>/<device>`（设备固件）与 `android_ota/build_module.sh`（OTA 模块）：
+统一构建入口 `scripts/build.sh` 为本地开发与自动化构建的唯一调度入口，通过逗号分隔的 `--target <t1,t2,...>` 串行调度具体目标，底层分别调用 `scripts/build_device.sh --device <soc>/<device>`（设备固件）与 `android_ota/build_module.sh`（OTA 模块）：
 
 - 支持的目标：具体设备 `<soc>/<device>`、`ota_module`、`all_devices`（全部已建档设备）与 `all`（全部设备 + `ota_module`）。未传入目标或目标列表为空时仅显示帮助信息，不会自动触发全量构建。
 - 冲突校验与执行顺序：`all` 与任意其他目标同时出现或 `all_devices` 与具体设备同时出现时直接返回退出码 1 并提示冲突；实际构建始终先串行构建设备固件，最后构建 `ota_module`（`ota_module` 固定执行全量干净构建）。
-- 常用参数：`--clean`（默认）/ `--incremental`（仅作用于设备目标，`ota_module` 始终为 `CLEAN`）、`--dry-run`（展平 `all` / `all_devices` 并以极简对齐表格预览执行计划）、`--quiet`（抑制内部编译日志上屏，完整历程写入 `output/logs/<run_id>/`，仅在非零退出时输出尾部日志与日志路径）、`--fail-fast`（默认，遇错即停）/ `--ignore-errors`（编完全部目标后汇总失败项并以退出码 1 结束）、`--list-targets` 与 `-h` / `--help`。
-- 如需绕过派发器直接调试单机固件，亦可直接调用 `scripts/build_device.sh --device <soc>/<device> [--clean | --incremental]`（保留 `BUILD_SOC`、`TARGET_DEVICE`、`BUILD_TARGET`、`BUILD_FLAVOR`、`BUILD_VARIANT`、`GENERATE_UPDATE_JSON`、`EXPORT_PATCH` 等环境变量）。
+- 全局互斥锁与状态查询：`scripts/build.sh` 为全部构建目标统一接管基于内核 `flock` 的全局互斥锁（默认锁文件位于 WSL2 ext4 的 `$WORK_DIR/.pabl_build.lock`，可通过 `PABL_BUILD_LOCK_FILE` 覆盖），防止多个操作者或 AI Agent 并发改写 `$WORK_DIR`、`src_overlay/` 自动生成文件与中间产物；底层 `scripts/build_device.sh` 与 `android_ota/build_module.sh` 不单独加锁，因此本地构建应统一通过 `scripts/build.sh` 触发（透传 `BUILD_TARGET`、`BUILD_FLAVOR`、`BUILD_VARIANT`、`GENERATE_UPDATE_JSON`、`EXPORT_PATCH`、`PABL_BUILD_CALLER` 等环境变量），发起构建前建议先运行 `bash scripts/build.sh --lock-status` 检查锁状态（退出码 `0` 表示空闲、`75` 表示被占用并打印持锁者 PID、当前目标、启动时间与日志路径）。
+- 锁冲突策略：默认采用阻塞排队等待（直到前序构建完成或异常退出由内核自动释放锁）；传入 `--no-wait` 时遇锁立即以退出码 `75` 返回，传入 `--lock-timeout <秒>`（别名 `--timeout <秒>`，亦可通过 `PABL_BUILD_LOCK_TIMEOUT` 指定，`0` 等效于 `--no-wait`）时最多排队等待指定秒数，超时后以退出码 `75` 退出。`--help`、`--list-targets`、`--dry-run` 与 `--lock-status` 均为只读操作，不会阻塞或抢占锁。
+- 常用参数：`--clean`（默认）/ `--incremental`（仅作用于设备目标，`ota_module` 始终为 `CLEAN`）、`--dry-run`（展平 `all` / `all_devices` 并以极简对齐表格预览执行计划）、`--quiet`（抑制内部编译日志上屏，完整历程写入 `output/logs/<run_id>/`，仅在非零退出时输出尾部日志与日志路径）、`--fail-fast`（默认，遇错即停）/ `--ignore-errors`（编完全部目标后汇总失败项并以退出码 1 结束）、`--lock-status`、`--no-wait`、`--lock-timeout <秒>`、`--list-targets` 与 `-h` / `--help`。
 
 ```bash
 # 1. 首次初始化 WSL2 构建环境（克隆 mu_aloha_platforms、创建隔离的 $WORK_DIR/venv 并安装 Python 3.11 依赖、nuget 与 Linux Node.js LTS）
@@ -82,13 +88,14 @@ bash scripts/setup_wsl_env.sh
 所有 EDK2 / Stuart Python 依赖（`edk2-pytool-extensions`、`edk2-pytool-library`、`cryptography`、`xmlschema`、`fdt`、`backports.zstd` 等）均通过 `scripts/setup_wsl_env.sh` 严格隔离安装于 `$WORK_DIR/venv`（默认 `$HOME/edkii_tb522_work/venv`，禁用系统与 `~/.local` user-site 包），不要使用 `pip install --user` 安装 EDK2 依赖，以免新版 `cryptography` 遮蔽 Ubuntu 系统 `python3-cryptography` 并导致 `landscape-sysinfo` 等系统工具报错。`scripts/build_device.sh` 在执行提取检查与编译前会自动校验并激活该虚拟环境；手动运行 `scripts/extract_dxe.py` 或 `scripts/payload_extract.py` 处理 zstd 压缩 OTA 包时，也可直接使用 `$HOME/edkii_tb522_work/venv/bin/python3`。
 
 ```bash
-# 2. 查看全部可用构建目标
+# 2. 检查当前全局构建锁状态（0=空闲，75=有构建进行中）与全部可用目标
+bash scripts/build.sh --lock-status
 bash scripts/build.sh --list-targets
 
-# 3. 预览解析后的构建计划（不实际编译）
+# 3. 预览解析后的构建计划（不实际编译也不占锁）
 bash scripts/build.sh --target all --incremental --dry-run
 
-# 4. 提取锁定基线原厂 DXE 缓存中间件并干净构建指定设备（可选逗号追加 ota_module）
+# 4. 提取锁定基线原厂 DXE 缓存中间件并干净构建指定设备（可选逗号追加 ota_module；遇锁默认排队，可加 --no-wait 或 --lock-timeout 60）
 python3 scripts/extract_dxe.py --device sm8750/lenovo-tb522 --firmware <path_to_TB522_Readback_or_ROM> --skip-if-cached
 bash scripts/build.sh --target sm8750/lenovo-tb522 --clean
 # 一次串行构建全部设备固件与 OTA 模块（静默模式，完整日志写入 output/logs/）：
@@ -118,7 +125,7 @@ python scripts/package_release.py --device-spec sm8750/lenovo-tb522 --generate-u
 
 ### 编译期自动生成的中间源码与 `build_device.sh` 流水线阶段
 
-每次设备固件构建均由 `scripts/build_device.sh`（通过 `scripts/build.sh --target ...` 派发或直接调用）从仓库 `src_overlay/` 覆盖同步到 WSL2 ext4 工作区 `$WORK_DIR/mu_aloha_platforms/`：
+每次设备固件构建均由 `scripts/build.sh --target ...` 派发至内部脚本 `scripts/build_device.sh`，从仓库 `src_overlay/` 覆盖同步到 WSL2 ext4 工作区 `$WORK_DIR/mu_aloha_platforms/`：
 
 - `src_overlay/Platforms/QcomModulePkg/`：先以 `$WORK_DIR/clo_abl_edk2/QcomModulePkg/` 为 CLO 基线并恢复 `$WORK_DIR/mu_libufdt`，再用 `src_overlay/Platforms/QcomModulePkg/` 覆盖。
 - `src_overlay/Silicon/QC/Sm8750/`：`--clean` 时按设备 JSON 的 `silicon_seed_from`（如 `Silicon/QC/Sm8850/QcomPkg`）播种后再覆盖。
@@ -207,13 +214,23 @@ python scripts/gpt_tool.py patch broken_gpt_main4.bin --mode fix-crc -o fixed_gp
 > [!CAUTION]
 > **刷入通过 `gpt_tool.py` 或模板生成的 GPT 前，务必先使用 `verify` 确认无重叠或越界错误并完整备份原厂 GPT；严禁将未展开 `last_parti` 的产线 `gpt_main4` 脱离配套 `gpt_backup4` 与 `patch4_disk.xml` 单独强刷进 9008，也严禁在 EDL 模式下刷入与当前 UFS Boot LUN（Slot A 对应 LUN 1 / `xbl_a`，Slot B 对应 LUN 2 / `xbl_b`）不匹配的槽位分区表，否则会导致设备无法启动或需要完整 9008 线刷救援甚至造成不可逆损坏。**
 
-## 5. GitHub Actions 自动构建与 Draft Release
+## 5. GitHub Actions 自动构建、Nightly 与 Draft Release
 
-多设备自动构建、校验、模块打包与 Draft Release 由 [.github/workflows/build.yml](../.github/workflows/build.yml) 定义。触发输入参数、工具链与上游版本锁定、缓存策略以及产物汇总逻辑均以该 YAML 为准：
+GitHub Actions 流水线拆分为四个职责清晰的工作流，并通过 `workflow_call` 复用共享构建逻辑：
 
-- `prepare` -> `build`（并行矩阵，默认选取 `release.generate_update_json=true` 的机型）与 `build-module`（Android OTA Bridge）全部通过后，`draft-release` 会按输入选项创建 Git Tag、汇总多设备产物与 `update.json` 并发布 Draft Release。
-- `mu_aloha_platforms` 与关键子模块缓存：`prepare` 在 `has_targets=true` 时通过 `actions/cache/restore@v4`（`lookup-only: true`）检查键为 `mu-aloha-submods-<MU_ALOHA_COMMIT>-<hash(scripts/init_mu_submodules.sh)>` 的只读开源缓存；仅在未命中时运行 `scripts/init_mu_submodules.sh` 对 9 个顶层子模块与 6 个 `MU_BASECORE` 一级子模块执行非递归 `--depth 1` 浅克隆并提前 `save`（不含 `stuart_update` 的 `CryptoPkg/Binaries`、`Build/`、`src_overlay/` 及私有固件种子），各并行 `build` 矩阵 job 仅执行 `actions/cache/restore@v4` 复原该干净树并直接跳过 `stuart --setup`。
-- 闭源固件种子拉取：已移除仓库内闭源 `Binaries/` 追踪并声明 `firmware_extract` 的机型，会在 `build` 矩阵中通过 Actions Secret `FW_SEED_GH_TOKEN`（仅对私有种子仓库具备 `Contents: Read-only` 权限的 Fine-grained PAT）从私有种子仓库 Release（可通过 Repository Variables `FW_SEED_REPO` 与 `FW_SEED_TAG` 覆盖，默认 `<owner>/post-abl-fastboot-seeds` 与 `seeds-v1`；可选通过 `FW_SEED_PASSPHRASE` 解密 `.enc` 种子包）下载通过 `scripts/extract_dxe.py --export-seed` 导出的最小未打补丁种子归档（`seed_asset`），并在临时目录完成 SHA-256 强校验与补丁提取后立即销毁种子副本，不写入 `actions/cache`；未配置 `FW_SEED_GH_TOKEN` 的外部 Fork 在 `create_draft_release=false` 且未显式指定 `devices` 时会自动跳过需种子的固件矩阵并继续构建 `build-module` 等纯开源组件。
-- 本地种子生成与发布助手：维护人员可使用 `scripts/publish_seed.py --device <soc>/<device> --firmware <本地线刷包/目录或远程 OTA payload URL>` 串联导出、临时目录回验、`gh release upload --clobber` 上传、LF 规范化更新 `SHA256SUMS.txt`、远端资产复核与可选 `--trigger-build` 触发单机型云端构建测试。脚本仅复用本机已登录的 `gh` CLI 会话（不接受也不保存任何 token），默认从 `origin` 推导 `<owner>/post-abl-fastboot-seeds@seeds-v1`，支持 `--dry-run` 预演、`--encrypt`（经 `FW_SEED_PASSPHRASE` 或交互输入加密）与退出自动清理临时文件。
-- 若在 `main` 分支触发并启用 `sync_update_json`，需提前在仓库 Settings -> Actions -> General 中允许工作流创建 Tag、Release 并写入分支，且 `main` 分支保护未拦截 `github-actions[bot]`。
-- 版本更新日志约定（`docs/changelog/<tag>.md`）：触发工作流且手动填写 `tag_name`（不含 `/`）时，若仓库中存在同名文件 `docs/changelog/<tag>.md`，`draft-release` 会将其内容置于 Draft Release 正文顶部（位于 `Automated CI Build` 元数据与 SHA-256 之前），并通过 `--changelog-url` 将 `update.json` 顶层 `changelog` 指向 `https://raw.githubusercontent.com/<repo>/<tag>/docs/changelog/<tag>.md`（供 KernelSU / APatch 管理器拉取纯 Markdown）；使用自动生成 tag（`vYYYY.MM.DD-<short_sha>`）或文件不存在时跳过注入，顶层 `changelog` 回退到 `main/README.md`。`pabl_fb.changelog` 与 `devices.<spec>.changelog` 始终保持指向对应的 GitHub Release 页面。触发带手动 `tag_name` 的 CI 前需先将该 changelog 文件提交并推送到目标分支。
+- [.github/workflows/build-firmware.yml](../.github/workflows/build-firmware.yml)（固件纯构建）：支持手动触发（`workflow_dispatch`）与复用调用（`workflow_call`），按 `devices`（逗号分隔的 `<soc>/<device>`）或 `include_all_devices` 解析目标矩阵，完成干净编译、多维度校验与产物归档，不再连带触发 Android OTA Bridge 模块构建。
+- [.github/workflows/build-ota.yml](../.github/workflows/build-ota.yml)（OTA 模块纯构建）：独立负责 Android OTA Bridge（`pabl_ota_bridge.zip`）的 WebUI 打包、NDK r29 交叉编译与宿主单元测试，支持手动单独运行及供 `release.yml` / `nightly.yml` 复用。
+- [.github/workflows/nightly.yml](../.github/workflows/nightly.yml)（Nightly 按需构建与滚动 Pre-release）：于每日 `UTC+8 00:00`（`cron: "0 16 * * *"`）自动触发，亦支持手动触发（含 `force_build_all`、`dry_run` 与 `base_sha` 覆盖）。由 `scripts/ci_plan.py nightly` 以滚动 `nightly` 标签指向的提交作为基线执行 `git diff --no-renames`：
+  - 新增或修改单个设备适配（`config/devices/<soc>/<device>.json`、`src_overlay/Platforms/<Pkg>/Device/<device>/**`）：仅构建受影响的对应机型。
+  - 修改单个平台包、硅片或打包配置（如 `src_overlay/Platforms/WaipioPkg/**`、`src_overlay/Silicon/QC/Sm8450/**`、`src_overlay/build_cfg/sm8750.json`）：按设备 JSON 中的 `package` / `silicon` / `soc` 精准匹配受影响机型。
+  - 修改全局固件共享层（`AndromedaPkg`、`QcomModulePkg`、`qcom_dxe_guids.json`、固件构建/校验/代码生成脚本、`VERSION` 等）：构建全部已配置机型。
+  - 修改 OTA 模块路径（`android_ota/**`、`.github/workflows/build-ota.yml`）或固件与 OTA 跨界共享依赖（`NoAvbStockVbhRecord.c`、`QcomModulePkg/Include/**`、`gen_noavb_vbh_header.py`、`scripts/build.sh`、`VERSION`、`LICENSE`、`THIRD_PARTY_NOTICES.md`）：构建 OTA 模块（跨界文件同时触发全量固件）。
+  - 仓库变量 `NIGHTLY_ALWAYS_BUILD_ALL` 为真（`true` / `1` / `yes` / `on`，不区分大小写）或首次运行尚无 `nightly` 基线标签（或基线不可达）时：总是构建全部已配置机型与 OTA 模块。
+  - 若无相关变更（例如仅修改文档或 `update.json`）且未启用强制全量：跳过所有构建与发布步骤并正常结束。
+  - 构建成功后由 `scripts/ci_nightly_publish.py` 增量更新固定的 `nightly` Pre-release（保留未变更机型的上次产物，仅上传本次新产物、清理被替代的旧日期镜像与归档、合并更新 `SHA256SUMS.txt` 与说明表，并在上传成功后推进 `nightly` 标签；始终不修改 `main/update.json`）。
+- [.github/workflows/release.yml](../.github/workflows/release.yml)（统一正式 Draft Release 编排）：手动触发后统一生成构建时间戳，并行调用 `build-firmware.yml`（支持手动指定 `devices` 与 `include_all_devices`）与 `build-ota.yml`，全部通过后创建/复用 Git Tag（计算变更记录与贡献者时自动排除 `nightly` 标签）、汇总多设备产物与 `pabl_ota_bridge.zip` 生成 `update.json`、发布 Draft Release，并按 `sync_update_json` 选项将 `update.json` 同步回 `main`。
+- `mu_aloha_platforms` 与关键子模块缓存：`build-firmware.yml` 的 `prepare` 在 `has_targets=true` 时通过 `actions/cache/restore@v4`（`lookup-only: true`）检查键为 `mu-aloha-submods-<MU_ALOHA_COMMIT>-<hash(scripts/init_mu_submodules.sh)>` 的只读开源缓存；仅在未命中时运行 `scripts/init_mu_submodules.sh` 对 9 个顶层子模块与 6 个 `MU_BASECORE` 一级子模块执行非递归 `--depth 1` 浅克隆并提前 `save`（不含 `stuart_update` 的 `CryptoPkg/Binaries`、`Build/`、`src_overlay/` 及私有固件种子），各并行 `build` 矩阵 job 仅执行 `actions/cache/restore@v4` 复原该干净树并直接跳过 `stuart --setup`。
+- 闭源固件种子拉取：已移除仓库内闭源 `Binaries/` 追踪并声明 `firmware_extract` 的机型，会在固件 `build` 矩阵中通过 Actions Secret `FW_SEED_GH_TOKEN`（仅对私有种子仓库具备 `Contents: Read-only` 权限的 Fine-grained PAT）从私有种子仓库 Release（可通过 Repository Variables `FW_SEED_REPO` 与 `FW_SEED_TAG` 覆盖，默认 `<owner>/post-abl-fastboot-seeds` 与 `seeds-v1`；可选通过 `FW_SEED_PASSPHRASE` 解密 `.enc` 种子包）下载通过 `scripts/extract_dxe.py --export-seed` 导出的最小未打补丁种子归档（`seed_asset`），并在临时目录完成 SHA-256 强校验与补丁提取后立即销毁种子副本，不写入 `actions/cache`；未配置 `FW_SEED_GH_TOKEN` 的外部 Fork 在非严格模式（未显式指定 `devices` 且非 `release.yml`）下会自动跳过需种子的固件矩阵。
+- 本地种子生成与发布助手：维护人员可使用 `scripts/publish_seed.py --device <soc>/<device> --firmware <本地线刷包/目录或远程 OTA payload URL>` 串联导出、临时目录回验、`gh release upload --clobber` 上传、LF 规范化更新 `SHA256SUMS.txt`、远端资产复核与可选 `--trigger-build` 触发单机型云端固件构建（`build-firmware.yml`）。脚本仅复用本机已登录的 `gh` CLI 会话（不接受也不保存任何 token），默认从 `origin` 推导 `<owner>/post-abl-fastboot-seeds@seeds-v1`，支持 `--dry-run` 预演、`--encrypt`（经 `FW_SEED_PASSPHRASE` 或交互输入加密）与退出自动清理临时文件。
+- 若在 `main` 分支触发 `release.yml` 并启用 `sync_update_json`，或运行 `nightly.yml` 更新滚动 `nightly` 标签，需提前在仓库 Settings -> Actions -> General 中允许工作流写入仓库内容、创建 Tag 与 Release，且分支保护未拦截 `github-actions[bot]`。
+- 版本更新日志约定（`docs/changelog/<tag>.md`）：触发 `release.yml` 且手动填写 `tag_name`（不含 `/`）时，若仓库中存在同名文件 `docs/changelog/<tag>.md`，`draft-release` 会将其内容置于 Draft Release 正文顶部（位于 `Automated CI Build` 元数据与 SHA-256 之前），并通过 `--changelog-url` 将 `update.json` 顶层 `changelog` 指向 `https://raw.githubusercontent.com/<repo>/<tag>/docs/changelog/<tag>.md`（供 KernelSU / APatch 管理器拉取纯 Markdown）；使用自动生成 tag（`vYYYY.MM.DD-<short_sha>`）或文件不存在时跳过注入，顶层 `changelog` 回退到 `main/README.md`。`pabl_fb.changelog` 与 `devices.<spec>.changelog` 始终保持指向对应的 GitHub Release 页面。触发带手动 `tag_name` 的 `release.yml` 前需先将该 changelog 文件提交并推送到目标分支。
