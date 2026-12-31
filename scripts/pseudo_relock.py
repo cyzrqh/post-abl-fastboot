@@ -745,9 +745,12 @@ def cmd_bundle(args: argparse.Namespace) -> int:
 
     required = (
         ("uefi", args.uefi), ("boot", args.boot), ("abl", args.abl),
-        ("xbl", args.xbl), ("gpt", args.gpt),
+        ("gpt", args.gpt),
     )
-    optional = (("xbl_config", args.xbl_config), ("stock_vbmeta", args.stock_vbmeta))
+    optional = (
+        ("xbl", args.xbl), ("xbl_config", args.xbl_config),
+        ("stock_vbmeta", args.stock_vbmeta),
+    )
     for role, val in required + optional:
         flag = "--" + role.replace("_", "-")
         if val is None:
@@ -776,26 +779,35 @@ def cmd_bundle(args: argparse.Namespace) -> int:
     sector_size = parsed_gpt.sector_size or 4096
     gpt_parts = {e.name: e for e in parsed_gpt.entries if not e.is_empty}
 
-    # GPT 只保留主+备合一单文件 gpt_both4_noavb.bin（与 K80 Pro 的 gpt_both4_*.bin 同形式）
+    # GPT：主线只留主+备合一单文件 gpt_both4_noavb.bin（与 K80 Pro 的 gpt_both4_*.bin 同形式）；
+    # 加 --with-edl-gpt 时保留成对的主/备表（9008/EDL 分两个位置写 LUN4 用）。
     both_path = Path(gpt_res["fastboot_both"]["path"])
     unified_gpt = pack / "gpt_both4_noavb.bin"
     both_path.replace(unified_gpt)
-    for extra_key in ("main", "backup"):
-        try:
-            Path(gpt_res[extra_key]["path"]).unlink()
-        except OSError:
-            pass
+    edl_gpt: list[Path] = []
+    if args.with_edl_gpt:
+        edl_gpt = [Path(gpt_res["main"]["path"]), Path(gpt_res["backup"]["path"])]
+    else:
+        for extra_key in ("main", "backup"):
+            try:
+                Path(gpt_res[extra_key]["path"]).unlink()
+            except OSError:
+                pass
 
     uefi_dst = pack / f"boot_{slot}_PABL-FB.img"
     kernel_dst = pack / "kernel_boot_stock.img"
     abl_dst = pack / f"abl_{slot}.img"
-    xbl_dst = pack / f"xbl_{slot}.img"
+    xbl_dst = None
     shutil.copyfile(args.uefi, uefi_dst)
     shutil.copyfile(args.boot, kernel_dst)
     shutil.copyfile(args.abl, abl_dst)
-    shutil.copyfile(args.xbl, xbl_dst)
+    if args.xbl:
+        xbl_dst = pack / f"xbl_{slot}.img"
+        shutil.copyfile(args.xbl, xbl_dst)
 
-    produced = [unified_gpt, uefi_dst, kernel_dst, abl_dst, xbl_dst]
+    produced = [unified_gpt, *edl_gpt, uefi_dst, kernel_dst, abl_dst]
+    if xbl_dst is not None:
+        produced.append(xbl_dst)
 
     if args.xbl_config:
         xc_dst = pack / f"xbl_config_{slot}.img"
@@ -826,7 +838,10 @@ def cmd_bundle(args: argparse.Namespace) -> int:
         print(f"  {fpath.name}  ({fpath.stat().st_size} B)")
     print()
     print("对应分区：")
-    print("  gpt_both4_noavb.bin     → LUN4 GPT（主+备合一，45,056 字节）：原厂 Fastboot 执行 fastboot flash partition:4，或 EDL 整块写 LUN4 分区表")
+    print("  gpt_both4_noavb.bin     → LUN4 GPT（主+备合一，45,056 字节）：原厂 Fastboot 执行 fastboot flash partition:4（主表+备表一次写入）")
+    if args.with_edl_gpt:
+        print("  gpt_main4_noavb.bin     → 9008/EDL 用：LUN4 主表（写到 LUN4 开头主 GPT 位置，配合 rawprogram/patch4）")
+        print("  gpt_backup4_noavb.bin   → 9008/EDL 用：LUN4 备份表（写到 LUN4 尾部备份 GPT 位置）")
     print(
         f"  boot_{slot}_PABL-FB.img → boot_{slot}（{part_desc('boot_' + slot)}）："
         "原厂 Fastboot 首次安装执行 fastboot flash boot；设备已装 PABL-FB 时改用 fastboot flash pabl_fb 更新（自动检测活动槽位、保留尾随内核）"
@@ -835,7 +850,10 @@ def cmd_bundle(args: argparse.Namespace) -> int:
         f"  abl_{slot}.img          → abl_a 与 abl_b（{part_desc('abl_' + slot)}）："
         "原厂 Fastboot 执行 fastboot flash abl；在 PABL-FB 内刷写须先 fastboot flashing unlock_critical"
     )
-    print(f"  xbl_{slot}.img          → xbl_{slot}（及 xbl_config_{slot}；LUN1/LUN2 对应槽位）")
+    if args.xbl:
+        print(f"  xbl_{slot}.img          → xbl_{slot}（及 xbl_config_{slot}；LUN1/LUN2 对应槽位）")
+    else:
+        print("  （未提供 xbl：按官方说明多数机型只换 abl 即可走 NO_AVB，xbl 保持原厂不变）")
     print(
         "  kernel_boot_stock.img   → 进 PABL-FB 后写入尾随内核："
         "fastboot flash boot <原厂 boot.img>（或等价的 fastboot flash kernel_boot <原厂 boot.img>）"
@@ -847,7 +865,10 @@ def cmd_bundle(args: argparse.Namespace) -> int:
     print()
     print("刷写顺序（与 docs/quick-start.md 一致）：")
     print(f"  1) 原厂 Fastboot（已解锁 Bootloader）：fastboot flash abl <abl_{slot}.img> → fastboot flash boot <boot_{slot}_PABL-FB.img> → fastboot flash partition:4 gpt_both4_noavb.bin")
-    print(f"     （仅在当前设备必须配套 xbl 才走 NO_AVB 时才追加 fastboot flash xbl <xbl_{slot}.img>）")
+    if args.xbl:
+        print(f"     （仅在当前设备必须配套 xbl 才走 NO_AVB 时才追加 fastboot flash xbl <xbl_{slot}.img>）")
+    else:
+        print("     （未提供 xbl：一般只换 abl 即可走 NO_AVB；若实机必须配套 xbl，重新生成时把 xbl 一并选入）")
     print(f"  2) 重启进入 PABL-FB：fastboot flash boot <原厂 boot.img>（或 fastboot flash kernel_boot <原厂 boot.img>；两者等价，均自动检测活动槽位）")
     print("  3) 可选：fastboot oem set-primary-boot android 设为默认启动 Android（也可在 PABL 设置的「默认启动系统」里切换）")
     if not has_static_vbh:
@@ -1291,10 +1312,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--uefi", required=True, help="Built PABL-FB UEFI boot image")
     p.add_argument("--boot", required=True, help="Stock boot.img (trailing kernel)")
     p.add_argument("--abl", required=True, help="Official signed abl.img keeping the NO_AVB path")
-    p.add_argument("--xbl", required=True, help="Official signed xbl.img from the same (older) firmware package")
+    p.add_argument("--xbl", default=None, help="Optional official signed xbl.img (only devices that need the matching XBL for NO_AVB)")
     p.add_argument("--gpt", required=True, help="Stock gpt_main4.bin for the noavb-rename GPT")
     p.add_argument("--xbl-config", default=None)
     p.add_argument("--stock-vbmeta", default=None)
+    p.add_argument("--with-edl-gpt", action="store_true", help="Also keep gpt_main4_noavb.bin + gpt_backup4_noavb.bin for EDL/9008 LUN4 writes")
     p.add_argument("--slot", choices=("keep", "a", "b"), default="keep")
     p.add_argument("--out-dir", default="")
     p.set_defaults(func=cmd_bundle)
