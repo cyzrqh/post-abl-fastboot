@@ -622,11 +622,35 @@ def _build_noavb_gpt_outputs(
     device a GPT whose backup LBA points into the middle of the disk.
     """
     gpt = gpt_tool.parse_gpt_bytes(src.read_bytes())
-    unexpanded = any(
-        gpt_tool.is_unexpanded_last_parti(e, gpt) for e in gpt.entries if not e.is_empty
-    )
-    if unexpanded:
-        if not disk_sectors:
+    lp = gpt.find_entry("last_parti")
+    placeholder = lp is not None and gpt_tool.is_unexpanded_last_parti(lp, gpt)
+    if placeholder:
+        # Header geometry looks expanded to a real LUN when backup_lba lies past
+        # the placeholder (device readback after patch4.xml).  A factory template
+        # has backup_lba right at last_parti (e.g. 425240) and needs disk_sectors.
+        header_expanded = gpt.backup_lba > lp.first_lba and gpt.last_usable_lba >= lp.first_lba
+        if disk_sectors is not None:
+            ds = int(disk_sectors)
+            if header_expanded and gpt.backup_lba + 1 != ds:
+                raise RuntimeError(
+                    f"--disk-sectors {ds} 与该 GPT 的 backup_lba+1 ({gpt.backup_lba + 1}) 不一致；"
+                    "输入已是展开后的 GPT，不需要再展开。"
+                )
+            if ds <= gpt.first_usable_lba + 16:
+                raise RuntimeError(f"--disk-sectors {ds} is too small.")
+            arr_sectors = (gpt.num_part_entries * gpt.part_entry_size + gpt.sector_size - 1) // gpt.sector_size
+            gpt.backup_lba = ds - 1
+            gpt.last_usable_lba = ds - (arr_sectors + 2)
+            lp.last_lba = gpt.last_usable_lba
+        elif header_expanded:
+            if gpt.last_usable_lba < lp.first_lba:
+                raise RuntimeError(
+                    f"GPT 的 last_parti 为 0 长度占位（{lp.first_lba}..{lp.last_lba}），"
+                    f"且 last_usable_lba={gpt.last_usable_lba} 小于其起始 LBA，无法自动补齐；"
+                    "请提供 --disk-sectors <LUN4 总扇区数>。"
+                )
+            lp.last_lba = gpt.last_usable_lba
+        else:
             raise RuntimeError(
                 "gpt_main4.bin 是未展开的产线模板（last_parti 为 0 长度占位、backup_lba="
                 f"{gpt.backup_lba}，仅按 {gpt.backup_lba + 1} 扇区的假盘生成）："
@@ -634,15 +658,6 @@ def _build_noavb_gpt_outputs(
                 "请改用从设备 LUN4 读回的真实主表（backup_lba=设备 LUN4 总扇区数-1），"
                 f"或提供 --disk-sectors <LUN4 总扇区数>（例如本机 LUN4 为 1048576 扇区）。"
             )
-        if int(disk_sectors) <= gpt.first_usable_lba + 16:
-            raise RuntimeError(f"--disk-sectors {disk_sectors} is too small.")
-        arr_sectors = gpt_tool._compute_arr_sectors(gpt)
-        old_last_usable = gpt.last_usable_lba
-        gpt.backup_lba = int(disk_sectors) - 1
-        gpt.last_usable_lba = int(disk_sectors) - (arr_sectors + 2)
-        lp = gpt.find_entry("last_parti")
-        if lp is not None and (lp.first_lba > lp.last_lba or lp.last_lba == old_last_usable):
-            lp.last_lba = int(disk_sectors) - (arr_sectors + 2)
     elif disk_sectors and gpt.backup_lba + 1 != int(disk_sectors):
         raise RuntimeError(
             f"--disk-sectors {disk_sectors} 与该 GPT 的 backup_lba+1 ({gpt.backup_lba + 1}) 不一致；"

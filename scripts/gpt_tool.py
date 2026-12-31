@@ -430,12 +430,20 @@ def classify_layout(gpt: GptImage) -> str:
 
 
 def is_unexpanded_last_parti(entry: GptEntry, gpt: GptImage) -> bool:
-    return (
-        entry.name == "last_parti"
-        and entry.type_guid == b"\x00" * 16
-        and entry.first_lba == gpt.last_usable_lba + 1
-        and entry.last_lba == gpt.last_usable_lba
-    )
+    """True for the zero-length Qualcomm ``last_parti`` placeholder.
+
+    Two shapes occur in practice:
+
+    * factory template (unexpanded header): ``last_parti`` sits right after
+      ``last_usable_lba`` with ``first_lba == last_usable_lba + 1`` and
+      ``last_lba == last_usable_lba``;
+    * device readback after ``patch4.xml``: header already expanded
+      (``backup_lba``/``last_usable_lba`` reflect the real LUN), but entry 78
+      was never lengthened, so ``last_lba < first_lba`` (e.g. 425236..425235).
+    """
+    if entry.name != "last_parti" or entry.type_guid != b"\x00" * 16:
+        return False
+    return entry.last_lba < entry.first_lba or entry.last_lba == gpt.last_usable_lba
 
 
 def _compute_arr_sectors(gpt: GptImage) -> int:
