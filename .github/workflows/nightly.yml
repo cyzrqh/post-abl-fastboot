@@ -1,23 +1,23 @@
-name: Nightly Selective Build & Pre-release
+name: Nightly 按需构建与预发布
 
 on:
   schedule:
-    # 16:00 UTC == 00:00 UTC+8 (Asia/Shanghai)
+    # 16:00 UTC == UTC+8 00:00 (Asia/Shanghai)
     - cron: "0 16 * * *"
   workflow_dispatch:
     inputs:
       force_build_all:
-        description: "Force building all configured devices and OTA module regardless of git diff"
+        description: "忽略 git diff，强制构建全部已配置机型与 OTA 模块"
         type: boolean
         required: false
         default: false
       dry_run:
-        description: "Only evaluate and summarize what Nightly would build without running builds or publishing"
+        description: "只评估并输出本次 Nightly 将构建的内容，不执行编译与发布"
         type: boolean
         required: false
         default: false
       base_sha:
-        description: "Optional Git commit SHA override for diff baseline (blank = refs/tags/nightly)"
+        description: "可选：覆盖 diff 基线的 Git 提交 SHA（留空 = refs/tags/nightly）"
         type: string
         required: false
         default: ""
@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   plan:
-    name: Analyze Nightly Changes
+    name: 分析 Nightly 变更
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -48,12 +48,12 @@ jobs:
       version_name: ${{ steps.plan.outputs.version_name }}
 
     steps:
-      - name: Checkout repository with full history & tags
+      - name: 检出仓库并获取完整历史与标签
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Resolve Nightly selective build plan
+      - name: 解析 Nightly 按需构建计划
         id: plan
         env:
           ALWAYS_BUILD_ALL: ${{ vars.NIGHTLY_ALWAYS_BUILD_ALL }}
@@ -79,7 +79,7 @@ jobs:
             --repo-owner "${REPO_OWNER}"
 
   firmware:
-    name: Nightly Firmware Builds
+    name: Nightly 固件构建
     needs: [plan]
     if: needs.plan.outputs.has_firmware_targets == 'true'
     permissions:
@@ -95,7 +95,7 @@ jobs:
     secrets: inherit
 
   ota-module:
-    name: Nightly OTA Bridge Module
+    name: Nightly OTA 桥接模块构建
     needs: [plan]
     if: needs.plan.outputs.build_ota == 'true'
     permissions:
@@ -106,7 +106,7 @@ jobs:
       retention_days: 14
 
   publish-nightly:
-    name: Update Rolling Nightly Pre-release
+    name: 更新滚动 Nightly 预发布
     needs: [plan, firmware, ota-module]
     if: >-
       always() &&
@@ -120,26 +120,26 @@ jobs:
       contents: write
 
     steps:
-      - name: Checkout repository with full tags
+      - name: 检出仓库并获取完整标签
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Download verified Nightly device artifacts
+      - name: 下载 Nightly 单文件设备产物
         if: needs.plan.outputs.has_firmware_targets == 'true'
         uses: actions/download-artifact@v4
         with:
           pattern: pabl-fb-nightly-*-${{ github.sha }}
           path: staged_devices
 
-      - name: Download Nightly OTA module artifact
+      - name: 下载 Nightly OTA 模块产物
         if: needs.plan.outputs.build_ota == 'true'
         uses: actions/download-artifact@v4
         with:
           name: pabl-ota-nightly-${{ github.sha }}
           path: staged_ota
 
-      - name: Publish rolling Nightly Pre-release
+      - name: 发布滚动 Nightly 预发布
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -32,6 +32,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import device_config  # noqa: E402
+import ci_staged  # noqa: E402
 
 STATE_START_MARKER = "<!-- pabl-nightly-state:"
 STATE_END_MARKER = "-->"
@@ -95,38 +96,25 @@ def extract_state_from_body(body: str) -> dict[str, Any]:
 
 
 def collect_staged_devices(staged_devices_dir: Path | None) -> dict[str, dict[str, Any]]:
+    """从单文件构建产物（PABL-FB_<TAG>_<DATE>.img）收集本次重建的设备。"""
     devices: dict[str, dict[str, Any]] = {}
     if not staged_devices_dir or not staged_devices_dir.is_dir():
         return devices
-    for meta_file in sorted(staged_devices_dir.rglob("BUILD_META.env")):
-        meta = parse_build_meta_env(meta_file)
-        spec = meta.get("DEVICE_SPEC", "").strip()
-        product_tag = meta.get("PRODUCT_TAG", "").strip()
-        img_name = meta.get("IMG_NAME", "").strip()
-        interm_zip = meta.get("INTERMEDIATES_ZIP", "").strip()
-        if not spec or not product_tag or not img_name:
-            raise RuntimeError(f"Incomplete BUILD_META.env at {meta_file}: {meta}")
-        dev_dir = meta_file.parent
-        img_path = dev_dir / img_name
-        interm_path = dev_dir / interm_zip if interm_zip else None
-        if not img_path.is_file():
-            raise RuntimeError(f"Missing staged image {img_path} referenced by {meta_file}")
-        if interm_path is not None and not interm_path.is_file():
-            raise RuntimeError(f"Missing staged intermediates zip {interm_path} referenced by {meta_file}")
+    for spec, staged in sorted(ci_staged.collect_staged_devices(staged_devices_dir).items()):
         devices[spec] = {
             "spec": spec,
-            "product_tag": product_tag,
-            "img_name": img_name,
-            "img_path": img_path,
-            "img_sha256": sha256_file(img_path),
-            "intermediates_zip": interm_zip,
-            "intermediates_path": interm_path,
-            "intermediates_sha256": sha256_file(interm_path) if interm_path else "",
-            "short_sha": meta.get("SHORT_SHA", ""),
-            "build_date_utc": meta.get("BUILD_DATE_UTC", ""),
-            "llvm_version": meta.get("LLVM_VERSION", ""),
-            "gcc_version": meta.get("GCC_VERSION", ""),
-            "gpt_tool_path": (dev_dir / "gpt_tool.py") if (dev_dir / "gpt_tool.py").is_file() else None,
+            "product_tag": staged["product_tag"],
+            "img_name": staged["img_name"],
+            "img_path": staged["img_path"],
+            "img_sha256": sha256_file(staged["img_path"]),
+            "intermediates_zip": "",
+            "intermediates_path": None,
+            "intermediates_sha256": "",
+            "short_sha": "",
+            "build_date_utc": "",
+            "llvm_version": "",
+            "gcc_version": "",
+            "gpt_tool_path": None,
         }
     return devices
 

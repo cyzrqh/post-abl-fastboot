@@ -1,52 +1,80 @@
-name: Build PABL-FB Firmware
+name: 构建 PABL-FB 固件
 
 on:
   workflow_dispatch:
     inputs:
+      device_select:
+        description: "选择要构建的机器（下拉列表）；选「自定义」时在下面的 devices 文本里填写"
+        type: choice
+        required: false
+        default: "全部发布机型"
+        options:
+          - "全部发布机型"
+          - "全部 14 台档案（含非发布）"
+          - "红魔电竞平板 3 Pro → sm8750/nubia-np05j"
+          - "红魔 10 系列 → sm8750/nubia-rm10"
+          - "Redmi K60 Pro → sm8550/xiaomi-socrates"
+          - "小米 Pad 6S Pro 12.4 → sm8550/xiaomi-sheng"
+          - "拯救者 Y900 13 英寸 → sm8750/lenovo-tb522"
+          - "小米 15 → sm8750/xiaomi-dada"
+          - "小米 15 Pro → sm8750/xiaomi-haotian"
+          - "小米 15 Ultra → sm8750/xiaomi-xuanyuan"
+          - "小米 MIX Flip 2 → sm8750/xiaomi-bixi"
+          - "Redmi K90 → sm8750/xiaomi-annibale"
+          - "Redmi K90 Ultra → sm8750/xiaomi-warsaw"
+          - "小米 Pad 8 Pro → sm8750/xiaomi-piano"
+          - "Redmi Turbo 4 Pro → sm8735/xiaomi-onyx"
+          - "小米 12S → sm8475/xiaomi-mayfly"
+          - "自定义（用下面的 devices 文本）"
       devices:
-        description: "Optional comma-separated <soc>/<device> list (blank = all release profiles with generate_update_json=true)"
+        description: "可选：自定义 <soc>/<device>（英文逗号分隔）；与下拉选择的机器合并；都留空 = 全部发布机型"
         type: string
         required: false
         default: ""
       include_all_devices:
-        description: "Include non-release verification profiles (generate_update_json=false) when devices is blank"
+        description: "下拉选「全部发布机型」且 devices 留空时，是否同时构建非发布档案（generate_update_json=false）的全部机型"
         type: boolean
         required: false
         default: false
   workflow_call:
     inputs:
+      device_select:
+        description: "可选的机型下拉选择文本（由 release.yml 透传；留空则仅按 devices 解析）"
+        type: string
+        required: false
+        default: ""
       devices:
-        description: "Optional comma-separated <soc>/<device> list (blank = all release profiles)"
+        description: "可选：自定义 <soc>/<device>（英文逗号分隔；留空 = 全部发布机型）"
         type: string
         required: false
         default: ""
       include_all_devices:
-        description: "Include non-release verification profiles when devices is blank"
+        description: "devices 与下拉选择都留空时，是否同时构建非发布档案（generate_update_json=false）的全部机型"
         type: boolean
         required: false
         default: false
       strict_seeds:
-        description: "Fail if any targeted device requires FW_SEED_GH_TOKEN and it is missing"
+        description: "若目标机型需要私有固件种子而缺少 FW_SEED_GH_TOKEN，则直接失败"
         type: boolean
         required: false
         default: false
       artifact_prefix:
-        description: "Prefix for uploaded per-device artifacts"
+        description: "每台设备上传产物的文件名前缀"
         type: string
         required: false
         default: "pabl-fb"
       retention_days:
-        description: "Artifact retention period in days"
+        description: "产物保留天数"
         type: number
         required: false
         default: 14
       build_date:
-        description: "Optional YYYYMMDD date stamp override for packaged filenames"
+        description: "可选：覆盖打包文件名中的 YYYYMMDD 日期戳"
         type: string
         required: false
         default: ""
       build_timestamp:
-        description: "Optional UTC ISO8601 build timestamp override"
+        description: "可选：覆盖 UTC ISO8601 构建时间戳"
         type: string
         required: false
         default: ""
@@ -57,19 +85,19 @@ on:
         required: false
     outputs:
       has_targets:
-        description: "Whether at least one firmware device target was resolved"
+        description: "是否解析出至少一台固件目标机型"
         value: ${{ jobs.prepare.outputs.has_targets }}
       matrix:
-        description: "Resolved firmware target matrix JSON"
+        description: "解析得到的固件目标矩阵 JSON"
         value: ${{ jobs.prepare.outputs.matrix }}
       build_date:
-        description: "Resolved YYYYMMDD date stamp"
+        description: "解析后的 YYYYMMDD 日期戳"
         value: ${{ jobs.prepare.outputs.build_date }}
       build_timestamp:
-        description: "Resolved UTC ISO8601 timestamp"
+        description: "解析后的 UTC ISO8601 时间戳"
         value: ${{ jobs.prepare.outputs.build_timestamp }}
       version_name:
-        description: "Version string read from VERSION"
+        description: "从 VERSION 读取的版本号"
         value: ${{ jobs.prepare.outputs.version_name }}
 
 permissions:
@@ -91,7 +119,7 @@ env:
 
 jobs:
   prepare:
-    name: Resolve Firmware Device Matrix
+    name: 解析目标设备矩阵
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -107,12 +135,12 @@ jobs:
       retention_days: ${{ steps.opts.outputs.retention_days }}
 
     steps:
-      - name: Checkout repository
+      - name: 检出仓库
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Resolve workflow options
+      - name: 解析工作流选项
         id: opts
         env:
           RAW_PREFIX: ${{ inputs.artifact_prefix }}
@@ -124,10 +152,44 @@ jobs:
           echo "artifact_prefix=${PREFIX}" >> "${GITHUB_OUTPUT}"
           echo "retention_days=${RETENTION}" >> "${GITHUB_OUTPUT}"
 
-      - name: Resolve firmware device matrix
+      - name: 解析机型下拉选择
+        id: pick
+        env:
+          INPUT_DEVICE_SELECT: ${{ inputs.device_select }}
+          INPUT_DEVICES: ${{ inputs.devices }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "${GITHUB_OUTPUT}"
+          import os
+          import re
+          import sys
+
+          sys.path.insert(0, "scripts")
+          import device_config
+
+          select = os.environ.get("INPUT_DEVICE_SELECT", "").strip()
+          raw_devices = os.environ.get("INPUT_DEVICES", "").strip()
+          all_specs = device_config.list_device_specs()
+          picked = []
+          if select.startswith("全部 ") and "档案" in select:
+              picked = list(all_specs)
+          elif select and not select.startswith("全部发布机型") and not select.startswith("自定义"):
+              m = re.search(r"[a-z0-9]+/[a-z0-9-]+", select)
+              if not m:
+                  raise SystemExit(f"ERROR: 无法解析机型下拉选择: {select!r}")
+              spec = m.group(0)
+              if spec not in all_specs:
+                  raise SystemExit(f"ERROR: 下拉选项指向未知机型: {spec!r}")
+              picked = [spec]
+          extra = [s.strip() for s in raw_devices.split(",") if s.strip()]
+          merged = picked + [s for s in extra if s not in picked]
+          print("devices=" + ",".join(merged))
+          PY
+
+      - name: 解析固件目标设备矩阵
         id: meta
         env:
-          INPUT_DEVICES: ${{ inputs.devices }}
+          INPUT_DEVICES: ${{ steps.pick.outputs.devices }}
           INPUT_INCLUDE_ALL: ${{ inputs.include_all_devices }}
           INPUT_STRICT_SEEDS: ${{ inputs.strict_seeds }}
           INPUT_BUILD_DATE: ${{ inputs.build_date }}
@@ -149,7 +211,7 @@ jobs:
             --build-date "${INPUT_BUILD_DATE}" \
             --build-timestamp "${INPUT_BUILD_TIMESTAMP}"
 
-      - name: Check pinned mu_aloha_platforms + key submodules cache
+      - name: 检查 mu_aloha_platforms 与关键子模块缓存
         id: mu-submods-cache
         if: steps.meta.outputs.has_targets == 'true'
         uses: actions/cache/restore@v4
@@ -158,11 +220,11 @@ jobs:
           key: mu-aloha-submods-${{ env.MU_ALOHA_COMMIT }}-${{ hashFiles('scripts/init_mu_submodules.sh') }}
           lookup-only: true
 
-      - name: Provision clean mu_aloha_platforms + shallow key submodules
+      - name: 准备干净的 mu_aloha_platforms 与浅克隆关键子模块
         if: steps.meta.outputs.has_targets == 'true' && steps.mu-submods-cache.outputs.cache-hit != 'true'
         run: bash scripts/init_mu_submodules.sh
 
-      - name: Save clean mu_aloha_platforms + key submodules cache
+      - name: 保存 mu_aloha_platforms 与关键子模块缓存
         if: steps.meta.outputs.has_targets == 'true' && steps.mu-submods-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
@@ -170,7 +232,7 @@ jobs:
           key: mu-aloha-submods-${{ env.MU_ALOHA_COMMIT }}-${{ hashFiles('scripts/init_mu_submodules.sh') }}
 
   build:
-    name: Build & Verify ${{ matrix.target.spec }}
+    name: 编译并校验 ${{ matrix.target.spec }}
     needs: [prepare]
     if: needs.prepare.outputs.has_targets == 'true'
     runs-on: ubuntu-24.04
@@ -185,7 +247,7 @@ jobs:
         target: ${{ fromJSON(needs.prepare.outputs.matrix) }}
 
     steps:
-      - name: Free disk space on runner
+      - name: 释放运行器磁盘空间
         run: |
           df -h
           sudo rm -rf \
@@ -196,17 +258,17 @@ jobs:
             /opt/hostedtoolcache/CodeQL
           df -h
 
-      - name: Checkout repository
+      - name: 检出仓库
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Set up Python 3.11
+      - name: 安装 Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Install LLVM-14 and EDK2 build dependencies
+      - name: 安装 LLVM-14 与 EDK2 构建依赖
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -243,19 +305,19 @@ jobs:
           ldconfig -p | grep -q "libfreetype.so.6"
           python3.11 --version
 
-      - name: Restore pinned mu_aloha_platforms + key submodules cache
+      - name: 恢复 mu_aloha_platforms 与关键子模块缓存
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.WORK_DIR }}/mu_aloha_platforms
           key: mu-aloha-submods-${{ env.MU_ALOHA_COMMIT }}-${{ hashFiles('scripts/init_mu_submodules.sh') }}
 
-      - name: Cache CLO ABL EDK2 baseline
+      - name: 缓存 CLO ABL EDK2 基线
         uses: actions/cache@v4
         with:
           path: ${{ env.WORK_DIR }}/clo_abl_edk2
           key: clo-abl-${{ env.CLO_ABL_TAG }}-${{ env.CLO_ABL_COMMIT }}
 
-      - name: Cache NuGet binary and packages
+      - name: 缓存 NuGet 二进制与包
         uses: actions/cache@v4
         with:
           path: |
@@ -263,16 +325,16 @@ jobs:
             ${{ env.WORK_DIR }}/.nuget/packages
           key: nuget-${{ env.NUGET_VERSION }}-${{ env.NUGET_SHA256 }}-${{ env.MU_ALOHA_COMMIT }}
 
-      - name: Cache pip downloads
+      - name: 缓存 pip 下载
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
           key: pip-ubuntu2404-py311-${{ hashFiles('scripts/requirements.lock.txt') }}
 
-      - name: Setup pinned upstream repositories and Python venv
+      - name: 准备上游仓库固定版本与 Python 虚拟环境
         run: bash scripts/setup_wsl_env.sh
 
-      - name: Fetch firmware seed & extract DXE (${{ matrix.target.spec }})
+      - name: 获取固件种子并提取 DXE（${{ matrix.target.spec }}）
         if: matrix.target.needs_seed == true
         env:
           GH_TOKEN: ${{ secrets.FW_SEED_GH_TOKEN }}
@@ -310,17 +372,17 @@ jobs:
             --device "${{ matrix.target.spec }}" \
             --firmware "${SEED_PATH}"
 
-      - name: Clean build ${{ matrix.target.spec }} image
+      - name: 全新编译 ${{ matrix.target.spec }} 镜像
         env:
           CLEAN_BUILD: "1"
           GENERATE_UPDATE_JSON: "0"
           EXPORT_PATCH: "0"
         run: bash scripts/build.sh --target "${{ matrix.target.spec }}" --clean
 
-      - name: Verify rebuilt image (${{ matrix.target.spec }})
+      - name: 校验重编译镜像（${{ matrix.target.spec }}）
         run: python3 scripts/verify_rebuilt_images.py --device-spec "${{ matrix.target.spec }}"
 
-      - name: Package release artifacts and compute SHA-256 checksums
+      - name: 打包发布产物并计算 SHA-256 校验值
         run: |
           LLVM_VER="$(/usr/lib/llvm-14/bin/clang --version | head -n 1)"
           GCC_VER="$(aarch64-linux-gnu-gcc --version | head -n 1)"
@@ -337,10 +399,10 @@ jobs:
           ls -lh "output/dist/${{ matrix.target.spec }}/"
           cat "output/dist/${{ matrix.target.spec }}/SHA256SUMS.txt"
 
-      - name: Upload verified build artifacts
+      - name: 上传已校验的单个镜像文件
         uses: actions/upload-artifact@v4
         with:
           name: ${{ needs.prepare.outputs.artifact_prefix }}-${{ matrix.target.slug }}-${{ github.sha }}
-          path: output/dist/${{ matrix.target.spec }}
+          path: output/dist/${{ matrix.target.spec }}/PABL-FB_*.img
           retention-days: ${{ needs.prepare.outputs.retention_days }}
           if-no-files-found: error

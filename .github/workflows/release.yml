@@ -1,25 +1,48 @@
-name: Build & Publish Draft Release
+name: 构建并发布草稿版本
 
 on:
   workflow_dispatch:
     inputs:
+      device_select:
+        description: "选择要构建的机器（下拉列表）；选「自定义」时在下面的 devices 文本里填写"
+        type: choice
+        required: false
+        default: "全部发布机型"
+        options:
+          - "全部发布机型"
+          - "全部 14 台档案（含非发布）"
+          - "红魔电竞平板 3 Pro → sm8750/nubia-np05j"
+          - "红魔 10 系列 → sm8750/nubia-rm10"
+          - "Redmi K60 Pro → sm8550/xiaomi-socrates"
+          - "小米 Pad 6S Pro 12.4 → sm8550/xiaomi-sheng"
+          - "拯救者 Y900 13 英寸 → sm8750/lenovo-tb522"
+          - "小米 15 → sm8750/xiaomi-dada"
+          - "小米 15 Pro → sm8750/xiaomi-haotian"
+          - "小米 15 Ultra → sm8750/xiaomi-xuanyuan"
+          - "小米 MIX Flip 2 → sm8750/xiaomi-bixi"
+          - "Redmi K90 → sm8750/xiaomi-annibale"
+          - "Redmi K90 Ultra → sm8750/xiaomi-warsaw"
+          - "小米 Pad 8 Pro → sm8750/xiaomi-piano"
+          - "Redmi Turbo 4 Pro → sm8735/xiaomi-onyx"
+          - "小米 12S → sm8475/xiaomi-mayfly"
+          - "自定义（用下面的 devices 文本）"
       tag_name:
-        description: "Optional Git tag name (e.g. v3.1.0; leave blank for auto vYYYY.MM.DD-<short_sha>)"
+        description: "可选：Git 标签名（如 v3.1.0；留空则自动生成 vYYYY.MM.DD-<short_sha>）"
         type: string
         required: false
         default: ""
       devices:
-        description: "Optional comma-separated <soc>/<device> list (blank = all release profiles with generate_update_json=true)"
+        description: "可选：自定义 <soc>/<device>（英文逗号分隔）；与下拉选择的机器合并；都留空 = 全部发布机型"
         type: string
         required: false
         default: ""
       include_all_devices:
-        description: "Include non-release verification profiles (generate_update_json=false) when devices is blank"
+        description: "下拉选「全部发布机型」且 devices 留空时，是否同时构建非发布档案（generate_update_json=false）的全部机型"
         type: boolean
         required: false
         default: false
       sync_update_json:
-        description: "Commit and push generated update.json back to main after creating Draft Release"
+        description: "创建草稿发布后，将生成的 update.json 提交并推送回 main 分支"
         type: boolean
         required: false
         default: true
@@ -39,7 +62,7 @@ env:
 
 jobs:
   prepare-release:
-    name: Prepare Release Metadata
+    name: 准备发布元数据
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -49,12 +72,12 @@ jobs:
       version_name: ${{ steps.meta.outputs.version_name }}
 
     steps:
-      - name: Checkout repository
+      - name: 检出仓库
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
 
-      - name: Compute unified release timestamps
+      - name: 计算统一的发布时间戳
         id: meta
         run: |
           set -euo pipefail
@@ -66,12 +89,13 @@ jobs:
           echo "version_name=${VER_NAME}" >> "${GITHUB_OUTPUT}"
 
   firmware:
-    name: Build Firmware Targets
+    name: 构建固件目标
     needs: [prepare-release]
     permissions:
       contents: read
     uses: ./.github/workflows/build-firmware.yml
     with:
+      device_select: ${{ inputs.device_select }}
       devices: ${{ inputs.devices }}
       include_all_devices: ${{ inputs.include_all_devices }}
       strict_seeds: true
@@ -82,7 +106,7 @@ jobs:
     secrets: inherit
 
   ota-module:
-    name: Build Android OTA Bridge Module
+    name: 构建 Android OTA 桥接模块
     needs: [prepare-release]
     permissions:
       contents: read
@@ -91,31 +115,39 @@ jobs:
       retention_days: 30
 
   draft-release:
-    name: Tag & Publish Draft Release
+    name: 打标签并发布草稿版本
     needs: [prepare-release, firmware, ota-module]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
 
     steps:
-      - name: Checkout repository with full tags
+      - name: 检出仓库并获取完整标签
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Download verified device artifacts
+      - name: 下载已校验的单文件设备产物
         uses: actions/download-artifact@v4
         with:
           pattern: pabl-fb-*-${{ github.sha }}
           path: staged_devices
 
-      - name: Download Android OTA module artifact
+      - name: 下载 Android OTA 模块产物
         uses: actions/download-artifact@v4
         with:
           name: ${{ needs.ota-module.outputs.artifact_name }}
           path: release_artifacts
 
-      - name: Create and push Git tag
+      - name: 解析单文件构建产物元数据
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_staged.py meta \
+            --staged-dir staged_devices \
+            --meta-dir staged_meta \
+            --build-timestamp "${{ needs.prepare-release.outputs.build_timestamp }}"
+
+      - name: 创建并推送 Git 标签
         id: tag
         env:
           TAG_INPUT: ${{ inputs.tag_name }}
@@ -153,7 +185,7 @@ jobs:
           fi
           echo "tag_name=${TAG}" >> "${GITHUB_OUTPUT}"
 
-      - name: Create Draft Release
+      - name: 创建草稿发布
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -179,31 +211,20 @@ jobs:
           DEVICE_ENTRIES=()
           DEFAULT_DEVICE=""
           IMG_NOTES=()
-          INTERM_NOTES=()
-          HAS_GPT_TOOL=0
-          LLVM_VERSION=""
-          GCC_VERSION=""
-          BUILD_DATE_UTC=""
+          BUILD_DATE_UTC="${{ needs.prepare-release.outputs.build_timestamp }}"
 
           while IFS= read -r meta_file; do
-            dev_dir="$(dirname "${meta_file}")"
             # shellcheck disable=SC1090
             source "${meta_file}"
-            cp -f "${dev_dir}/${IMG_NAME}" "release_artifacts/${IMG_NAME}"
-            cp -f "${dev_dir}/${INTERMEDIATES_ZIP}" "release_artifacts/${INTERMEDIATES_ZIP}"
-            if [ -f "${dev_dir}/gpt_tool.py" ] && [ ! -f "release_artifacts/gpt_tool.py" ]; then
-              cp -f "${dev_dir}/gpt_tool.py" "release_artifacts/gpt_tool.py"
-              HAS_GPT_TOOL=1
-            fi
-            IMG_NOTES+=("- \`${IMG_NAME}\`: Flashable Boot Image for \`${DEVICE_SPEC}\`")
-            INTERM_NOTES+=("- \`${INTERMEDIATES_ZIP}\`: Packaged intermediates for \`${DEVICE_SPEC}\` (FD, DTB if applicable, \`verification_report.json\`, \`build_meta.json\`, \`INTERMEDIATES_SHA256SUMS.txt\`)")
+            cp -f "${IMG_DIR}/${IMG_NAME}" "release_artifacts/${IMG_NAME}"
+            IMG_NOTES+=("- \`${IMG_NAME}\`：\`${DEVICE_SPEC}\` 的可刷入启动镜像（单文件，直接填入伪回锁工具的“UEFI 镜像”）")
             if [ "${GENERATE_UPDATE_JSON:-0}" = "1" ]; then
               DEVICE_ENTRIES+=("--device-entry" "${DEVICE_SPEC}=release_artifacts/${IMG_NAME}|${IMG_NAME}")
               if [ "${DEVICE_SPEC}" = "sm8750/lenovo-tb522" ]; then
                 DEFAULT_DEVICE="sm8750/lenovo-tb522"
               fi
             fi
-          done < <(find staged_devices -maxdepth 3 -name 'BUILD_META.env' | sort)
+          done < <(find staged_meta -maxdepth 1 -name '*.env' | sort)
 
           if [ "${#IMG_NOTES[@]}" -eq 0 ]; then
             echo "ERROR: No staged device artifacts found under staged_devices" >&2
@@ -387,25 +408,25 @@ jobs:
               key=lambda item: (-item[2], not item[1], item[0].lower()),
           )
 
-          print("### Contributors")
+          print("### 贡献者")
           print("")
           for ident, is_gh, count, emails, names in sorted_contribs:
               mention = f"@{ident}" if is_gh else ident
-              unit = "commit" if count == 1 else "commits"
-              badge = " — *First-time contributor*" if is_first_time(ident, is_gh, emails, names) else ""
+              unit = "次提交"
+              badge = " — *首次贡献者*" if is_first_time(ident, is_gh, emails, names) else ""
               print(f"- {mention} ({count} {unit}){badge}")
           print("")
 
           if prev_tag:
-              summary_label = f"Full Changelog: <code>{prev_tag}...{tag}</code> ({len(resolved_commits)} commits)"
+              summary_label = f"完整变更记录：<code>{prev_tag}...{tag}</code>（共 {len(resolved_commits)} 次提交）"
               print("<details>")
               print(f"<summary>{summary_label}</summary>")
               print("")
               for short_sha, subject, ident in resolved_commits:
-                  print(f"- `{short_sha}` {subject} (by {ident})")
+                  print(f"- `{short_sha}` {subject}（{ident}）")
               if repo:
                   print("")
-                  print(f"Compare: https://github.com/{repo}/compare/{prev_tag}...{tag}")
+                  print(f"差异对比：https://github.com/{repo}/compare/{prev_tag}...{tag}")
               print("</details>")
               print("")
           PY
@@ -420,44 +441,36 @@ jobs:
             if [ -s release_contributors.md ]; then
               cat release_contributors.md
             fi
-            echo "## Automated CI Build (${TAG})"
+            echo "## 自动化 CI 构建（${TAG}）"
             echo ""
-            echo "- Version: \`${VERSION_NAME}\`"
-            echo "- Commit: \`${GITHUB_SHA}\` — ${COMMIT_SUBJECT}"
-            echo "- Runner: \`ubuntu-24.04\`"
-            echo "- LLVM Toolchain: \`${LLVM_VERSION}\`"
-            echo "- AArch64 GCC: \`${GCC_VERSION}\`"
-            echo "- Build Timestamp (UTC): \`${BUILD_DATE_UTC}\`"
-            echo "- Pinned \`mu_aloha_platforms\`: \`${MU_ALOHA_COMMIT}\`"
-            echo "- Pinned \`clo_abl_edk2\`: \`${CLO_ABL_TAG}\` (\`${CLO_ABL_COMMIT}\`)"
-            echo "- Pinned NuGet CLI: \`${NUGET_VERSION}\`"
+            echo "- 版本：\`${VERSION_NAME}\`"
+            echo "- 提交：\`${GITHUB_SHA}\` — ${COMMIT_SUBJECT}"
+            echo "- 运行器：\`ubuntu-24.04\`"
+            echo "- 构建时间（UTC）：\`${BUILD_DATE_UTC}\`"
+            echo "- 固定版本 \`mu_aloha_platforms\`：\`${MU_ALOHA_COMMIT}\`"
+            echo "- 固定版本 \`clo_abl_edk2\`：\`${CLO_ABL_TAG}\`（\`${CLO_ABL_COMMIT}\`）"
+            echo "- 固定版本 NuGet CLI：\`${NUGET_VERSION}\`"
             echo ""
-            echo "### Release Assets"
+            echo "### 发布文件"
             for line in "${IMG_NOTES[@]}"; do
               echo "${line}"
             done
-            echo "- \`pabl_ota_bridge.zip\`: Standalone KernelSU Android OTA Bridge module (no MetaMount required)"
+            echo "- \`pabl_ota_bridge.zip\`：独立版 KernelSU Android OTA 桥接模块（无需 MetaMount）"
             if [ "${HAS_UPDATE_JSON}" -eq 1 ]; then
-              echo "- \`update.json\`: Multi-device OTA & WebUI update manifest (schemaVersion 2)"
+              echo "- \`update.json\`：多设备 OTA 与 WebUI 更新清单（schemaVersion 2）"
             fi
-            for line in "${INTERM_NOTES[@]}"; do
-              echo "${line}"
-            done
-            if [ "${HAS_GPT_TOOL}" -eq 1 ]; then
-              echo "- \`gpt_tool.py\`: Standalone Python 3 tool to inspect, verify, repair CRCs, and patch stock LUN4 GPT4 into zero-hole renamed NO_AVB layout (\`xbmeta_a\` / \`qvmfw_a\` / \`qvmfw_b\`)"
-            fi
-            echo "- \`SHA256SUMS.txt\`: Top-level SHA-256 checksums"
+            echo "- \`SHA256SUMS.txt\`：顶层 SHA-256 校验值"
             echo ""
-            echo "### SHA-256 Checksums"
+            echo "### SHA-256 校验值"
             echo '```text'
             cat release_artifacts/SHA256SUMS.txt
             echo '```'
             echo ""
-            echo "### Flashing Notes"
-            echo "- Always back up stock \`boot\` and \`gpt_main4\` before flashing."
-            echo "- Flash the device-matching \`PABL-FB_<TAG>_<DATE>.img\` via \`fastbootd\` (\`fastboot flash boot\`) or \`fastboot flash pabl_fb\` when updating an existing trailing-kernel layout."
-            echo "- Xiaomi devices support flashing via Bootloader (stock Fastboot, e.g. \`fastboot flash boot\` and \`fastboot flash partition:4\` with \`gpt_tool.py --fastboot-both\`)."
-            echo "- Android privileged (root) flashing is available for testing (\`scripts/flash_pabl_android.py\`, experimental — ensure full backups are made first)."
+            echo "### 刷入注意事项"
+            echo "- 刷入前务必先备份原厂 \`boot\` 和 \`gpt_main4\`。"
+            echo "- 请刷入与机型匹配的 \`PABL-FB_<TAG>_<DATE>.img\`：可通过 \`fastbootd\`（\`fastboot flash boot\`）刷入；若设备已是尾随内核布局，则用 \`fastboot flash pabl_fb\` 更新。"
+            echo "- 小米机型可通过 Bootloader（原厂 Fastboot）刷入，例如 \`fastboot flash boot\`，以及配合 \`gpt_tool.py --fastboot-both\` 执行 \`fastboot flash partition:4\`。"
+            echo "- 也可在 Android 已 root 环境下刷入测试（\`scripts/flash_pabl_android.py\`，实验性功能——请先做好完整备份）。"
           } > release_notes.md
 
           gh release create "${TAG}" \
@@ -468,7 +481,7 @@ jobs:
             release_artifacts/*
           echo "has_update_json=${HAS_UPDATE_JSON}" >> "${GITHUB_OUTPUT}"
 
-      - name: Sync update.json to main
+      - name: 将 update.json 同步到 main
         if: inputs.sync_update_json == true && steps.release.outputs.has_update_json == '1' && github.ref == 'refs/heads/main'
         env:
           TAG: ${{ steps.tag.outputs.tag_name }}
