@@ -407,3 +407,66 @@ jobs:
           path: output/dist/${{ matrix.target.spec }}/PABL-FB_*.img
           retention-days: ${{ needs.prepare.outputs.retention_days }}
           if-no-files-found: error
+
+  publish-latest:
+    name: 发布镜像直链（滚动 Release）
+    needs: [prepare, build]
+    if: github.event_name == 'workflow_dispatch' && inputs.artifact_prefix == '' && needs.prepare.outputs.has_targets == 'true' && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: 下载本次编译出的镜像文件
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ needs.prepare.outputs.artifact_prefix }}-*
+          path: release_imgs
+          merge-multiple: true
+
+      - name: 作为单独 .img 资产发布到滚动 Release（下载即镜像）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: pabl-fb-latest
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          IMGS=(release_imgs/*.img)
+          if [ "${#IMGS[@]}" -eq 0 ]; then
+            echo "ERROR: 没有下载到 .img 镜像" >&2
+            find release_imgs -maxdepth 3 -type f 2>/dev/null | head -50 || true
+            exit 1
+          fi
+          if ! gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release create "${RELEASE_TAG}" \
+              --prerelease \
+              --title "PABL-FB 最新镜像（滚动更新）" \
+              --notes "每次手动构建后自动更新。这里的资产就是单个 .img 镜像文件，点击文件名直接下载，无需解压。"
+          fi
+          EXISTING="$(gh release view "${RELEASE_TAG}" --json assets -q '.assets[].name' 2>/dev/null || true)"
+          for f in "${IMGS[@]}"; do
+            base="$(basename "${f}")"
+            pfx="$(printf '%s' "${base%.img}" | sed 's/_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]$//')_"
+            while IFS= read -r a; do
+              [ -n "${a}" ] || continue
+              case "${a}" in
+                "${pfx}"*.img)
+                  if [ "${a}" != "${base}" ]; then
+                    gh release delete-asset "${RELEASE_TAG}" "${a}" --yes || true
+                  fi
+                  ;;
+              esac
+            done <<< "${EXISTING}"
+            gh release upload "${RELEASE_TAG}" "${f}" --clobber
+            echo "已发布：${base}"
+          done
+          {
+            echo "### 本次编译出的镜像（直接点击下载 .img）"
+            echo
+            echo "| 镜像文件 | 下载链接 |"
+            echo "|---|---|"
+            for f in "${IMGS[@]}"; do
+              n="$(basename "${f}")"
+              echo "| \`${n}\` | ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${n} |"
+            done
+          } >> "${GITHUB_STEP_SUMMARY}"
