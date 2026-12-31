@@ -3,6 +3,38 @@ name: 构建 PABL-FB 多设备镜像与 OTA 桥接模块
 on:
   workflow_dispatch:
     inputs:
+      device_select:
+        description: "选择要构建的机器（下拉列表）；选「自定义」时在下面的 devices 文本里填写"
+        type: choice
+        required: false
+        default: "全部发布机型"
+        options:
+          - "全部发布机型"
+          - "全部 13 台档案（含非发布）"
+          - "红魔电竞平板 3 Pro → sm8750/nubia-np05j"
+          - "红魔 10 系列 → sm8750/nubia-rm10"
+          - "Redmi K60 Pro → sm8550/xiaomi-socrates"
+          - "小米 Pad 6S Pro 12.4 → sm8550/xiaomi-sheng"
+          - "拯救者 Y900 13 英寸 → sm8750/lenovo-tb522"
+          - "小米 15 → sm8750/xiaomi-dada"
+          - "小米 15 Pro → sm8750/xiaomi-haotian"
+          - "小米 15 Ultra → sm8750/xiaomi-xuanyuan"
+          - "Redmi K90 → sm8750/xiaomi-annibale"
+          - "Redmi K90 Ultra → sm8750/xiaomi-warsaw"
+          - "小米 Pad 8 Pro → sm8750/xiaomi-piano"
+          - "Redmi Turbo 4 Pro → sm8735/xiaomi-onyx"
+          - "小米 12S → sm8475/xiaomi-mayfly"
+          - "自定义（用下面的 devices 文本）"
+      devices:
+        description: "可选：自定义 <soc>/<device>（英文逗号分隔）；与下拉选择的机器合并；都留空 = 全部发布机型"
+        type: string
+        required: false
+        default: ""
+      include_all_devices:
+        description: "下拉选「全部发布机型」且 devices 留空时，是否同时构建非发布档案（generate_update_json=false）的全部机型"
+        type: boolean
+        required: false
+        default: false
       create_draft_release:
         description: "编译与校验通过后创建带注释的 Git 标签和草稿发布（Draft Release）"
         type: boolean
@@ -13,81 +45,6 @@ on:
         type: string
         required: false
         default: ""
-      devices:
-        description: "可选：额外/自定义 <soc>/<device>（英文逗号分隔）。勾选下面任意机型时与勾选项合并；都留空 = 全部发布机型"
-        type: string
-        required: false
-        default: ""
-      include_all_devices:
-        description: "未勾选且 devices 留空时，是否同时构建非发布档案（generate_update_json=false）的全部机型"
-        type: boolean
-        required: false
-        default: false
-      device_nubia_np05j:
-        description: "红魔电竞平板 3 Pro（sm8750/nubia-np05j，NO_AVB 伪回锁）"
-        type: boolean
-        required: false
-        default: false
-      device_nubia_rm10:
-        description: "红魔 10 系列（sm8750/nubia-rm10，NO_AVB 伪回锁）"
-        type: boolean
-        required: false
-        default: false
-      device_socrates:
-        description: "Redmi K60 Pro / 骁龙 8 Gen 2（sm8550/xiaomi-socrates，NO_AVB 伪回锁）"
-        type: boolean
-        required: false
-        default: false
-      device_sheng:
-        description: "小米 Pad 6S Pro 12.4 / 骁龙 8 Gen 2（sm8550/xiaomi-sheng，NO_AVB 伪回锁）"
-        type: boolean
-        required: false
-        default: false
-      device_tb522:
-        description: "拯救者 Y900 13 英寸（sm8750/lenovo-tb522，NO_AVB 伪回锁）"
-        type: boolean
-        required: false
-        default: false
-      device_dada:
-        description: "小米 15（sm8750/xiaomi-dada，仅 AVB2 透传）"
-        type: boolean
-        required: false
-        default: false
-      device_haotian:
-        description: "小米 15 Pro（sm8750/xiaomi-haotian，仅 AVB2 透传）"
-        type: boolean
-        required: false
-        default: false
-      device_xuanyuan:
-        description: "小米 15 Ultra（sm8750/xiaomi-xuanyuan，NO_AVB 伪回锁）"
-        type: boolean
-        required: false
-        default: false
-      device_annibale:
-        description: "Redmi K90（sm8750/xiaomi-annibale，NO_AVB 伪回锁）"
-        type: boolean
-        required: false
-        default: false
-      device_warsaw:
-        description: "Redmi K90 Ultra（sm8750/xiaomi-warsaw，NO_AVB 伪回锁）"
-        type: boolean
-        required: false
-        default: false
-      device_piano:
-        description: "小米 Pad 8 Pro（sm8750/xiaomi-piano，NO_AVB 伪回锁）"
-        type: boolean
-        required: false
-        default: false
-      device_onyx:
-        description: "Redmi Turbo 4 Pro（sm8735/xiaomi-onyx，NO_AVB 伪回锁）"
-        type: boolean
-        required: false
-        default: false
-      device_mayfly:
-        description: "小米 12S（sm8475/xiaomi-mayfly，仅 AVB2 透传）"
-        type: boolean
-        required: false
-        default: false
       sync_update_json:
         description: "创建草稿发布后，将生成的 update.json 提交并推送回 main 分支"
         type: boolean
@@ -138,8 +95,8 @@ jobs:
       - name: 解析构建矩阵与发布元数据
         id: meta
         env:
+          INPUT_DEVICE_SELECT: ${{ inputs.device_select }}
           INPUT_DEVICES: ${{ inputs.devices }}
-          INPUT_ALL_JSON: ${{ toJson(inputs) }}
           INPUT_INCLUDE_ALL: ${{ inputs.include_all_devices }}
           INPUT_CREATE_RELEASE: ${{ inputs.create_draft_release }}
           HAS_SEED_TOKEN: ${{ secrets.FW_SEED_GH_TOKEN != '' }}
@@ -151,6 +108,7 @@ jobs:
           python3 - <<'PY'
           import json
           import os
+          import re
           import sys
           from datetime import datetime, timezone
           from pathlib import Path
@@ -166,33 +124,18 @@ jobs:
           seed_repo = os.environ.get("SEED_REPO_VAR", "").strip() or f"{repo_owner}/post-abl-fastboot-seeds"
           seed_tag = os.environ.get("SEED_TAG_VAR", "").strip() or "seeds-v1"
 
-          DEVICE_FLAGS = {
-              "device_nubia_np05j": "sm8750/nubia-np05j",
-              "device_nubia_rm10": "sm8750/nubia-rm10",
-              "device_socrates": "sm8550/xiaomi-socrates",
-              "device_sheng": "sm8550/xiaomi-sheng",
-              "device_tb522": "sm8750/lenovo-tb522",
-              "device_dada": "sm8750/xiaomi-dada",
-              "device_haotian": "sm8750/xiaomi-haotian",
-              "device_xuanyuan": "sm8750/xiaomi-xuanyuan",
-              "device_annibale": "sm8750/xiaomi-annibale",
-              "device_warsaw": "sm8750/xiaomi-warsaw",
-              "device_piano": "sm8750/xiaomi-piano",
-              "device_onyx": "sm8735/xiaomi-onyx",
-              "device_mayfly": "sm8475/xiaomi-mayfly",
-          }
-          try:
-              all_inputs = json.loads(os.environ.get("INPUT_ALL_JSON") or "{}")
-          except Exception:
-              all_inputs = {}
-          if not isinstance(all_inputs, dict):
-              all_inputs = {}
+          select = os.environ.get("INPUT_DEVICE_SELECT", "").strip()
           checked_specs = []
-          for flag, spec in DEVICE_FLAGS.items():
-              val = all_inputs.get(flag, False)
-              if val is True or str(val).strip().lower() == "true":
-                  if spec not in checked_specs:
-                      checked_specs.append(spec)
+          if select.startswith("全部 13 台"):
+              checked_specs = list(device_config.list_device_specs())
+          elif select and not select.startswith("全部发布机型") and not select.startswith("自定义"):
+              m = re.search(r"[a-z0-9]+/[a-z0-9-]+", select)
+              if not m:
+                  raise SystemExit(f"ERROR: cannot parse device spec from device_select: {select!r}")
+              picked = m.group(0)
+              if picked not in device_config.list_device_specs():
+                  raise SystemExit(f"ERROR: unknown device spec from device_select: {picked!r}")
+              checked_specs = [picked]
           device_list_specs = []
           for part in raw_devices.split(","):
               s = part.strip()
