@@ -20,7 +20,7 @@
     - NO_AVB LUN4 零空洞更名分区布局（`xbmeta_a` / `qvmfw_a` / `qvmfw_b`）。
 - `sm8750/lenovo-tb322`（Lenovo Legion Y700 第四代 / `TB322FC` / `elden`，SM8750 / `PakalaPkg`，基于官方线刷包 `TB322FC_1.1.11.263` 导入）：
   - 覆盖层内置 67 个原厂 DXE 驱动（含 `BoardIdDxe`、`I2CHapticDxe`、`QcomChargerDxeLA`、`ChargerExDxe`）、68 个 RawFiles、`1904x3040`（CSOT NT36523 3K DSI Video）显示配置与 `elden` SMBIOS/ABL 标识；
-  - 已移植 `ClockDxe`（跳过 CESTA 重初始化循环）、`SPMIDxe`（两道写封装置为 no-op）、`PmicDxe`（`pm_post_pmic_initialization` / SPMI 长写封装 no-op，`pm_chg_get_vbatt` 改经 `fg_mm8013_init` + `fg_mm8013_get_vbat` 只读电量计）、`QcomChargerDxeLA`（`BATT_THERM` 恒 25 °C）与 `QcomWDogDxe`（跳过看门狗 SMC）补丁；`UFSDxe`、`UsbConfigDxe` 暂保持原厂二进制，待实机验证后再决定是否追加 Post-ABL 补丁；
+  - 已移植 7 个驱动的 Post-ABL 补丁：`ClockDxe`（跳过 CESTA 重初始化循环）、`SPMIDxe`（写封装 0x157C 置 no-op）、`PmicDxe`（`pm_post_pmic_initialization` / SPMI 长写封装 no-op，`pm_chg_get_vbatt` 改经 `fg_mm8013_init` + `fg_mm8013_get_vbat` 只读电量计）、`QcomChargerDxeLA`（`BATT_THERM` 恒 25 °C）、`QcomWDogDxe`（跳过看门狗 SMC）、`UFSDxe`（0xA998 改直接标志查询+置 1、0x114C4 跳过 UFS 初始化返回检查并强制清标志、0x1B080 返回 0）与 `UsbConfigDxe`（0x3F9C 跳过 StartController 后段、0x4BB0 跳过 StopController 的断开调用），与上游 TB522 参考镜像逐处对应；
   - 状态：**待实机验证**（未在真机刷入测试）。
 - `TB710FU`（SM8650，分支参考）：
   - 已具备：
