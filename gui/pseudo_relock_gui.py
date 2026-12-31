@@ -1157,7 +1157,7 @@ class MainWindow(QMainWindow):
         if rc != 0:
             self.set_banner(self.plan_banner, "生成失败：" + short_error(out), "fail")
             return
-        m = re.search(r"伪回锁刷写文件包已生成：(.+)", out)
+        m = re.search(r"伪回锁刷写文件(?:包)?已生成：(.+)", out)
         where = m.group(1).strip() if m else "输出目录"
         self.set_banner(
             self.plan_banner,
