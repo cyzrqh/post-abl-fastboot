@@ -3,7 +3,11 @@
   "silicon": "Sm8750",
   "device": "nubia-np05j",
   "product_tag": "NP05J",
-  "aliases": ["NP05J", "RedMagic Pad 3 Pro", "nubia-np05j"],
+  "aliases": [
+    "NP05J",
+    "RedMagic Pad 3 Pro",
+    "nubia-np05j"
+  ],
   "package": "PakalaPkg",
   "platform_build_script": "Platforms/PakalaPkg/PlatformBuildNoSb.py",
   "fd_filename": "SM8750_EFI.fd",
@@ -36,19 +40,72 @@
     "boot_hw_wdog_guard": false
   },
   "verify": {
-    "expected_resolution": [2400, 1504],
-    "smbios_tokens": ["Nubia", "NP05J"],
+    "expected_resolution": [
+      2400,
+      1504
+    ],
+    "smbios_tokens": [
+      "Nubia",
+      "NP05J"
+    ],
     "abl_product": "Pakala",
     "banner_model": "NP05J",
     "local_extracted_dir": null,
     "omitted_dxe_guids": [],
     "required_dxe_guids": {},
-    "required_raw_files": ["Panel_zte_himax_hx8874_9p06_dsc_cmd.xml"],
+    "required_raw_files": [
+      "Panel_zte_himax_hx8874_9p06_dsc_cmd.xml"
+    ],
     "apriori_order": [],
-    "dxe_binary_patches": {},
+    "dxe_binary_patches": {
+      "UFSDxe": [
+        [
+          "0xA998",
+          "210080d2cd050094"
+        ],
+        [
+          "0x114C4",
+          "e00313aa0100805281fcff9703000014"
+        ],
+        [
+          "0x1AC38",
+          "00008052c0035fd6"
+        ]
+      ],
+      "UsbConfigDxe": [
+        [
+          "0x3F9C",
+          "6e000014"
+        ],
+        [
+          "0x4BB0",
+          "09000014"
+        ]
+      ],
+      "SPMIDxe": [
+        [
+          "0x157C",
+          "00008052c0035fd6"
+        ]
+      ],
+      "QcomWDogDxe": [
+        [
+          "0x234C",
+          "00008052c0035fd6"
+        ]
+      ]
+    },
     "memory_map_checks": [
-      {"name": "DXE Heap", "addr": "0xB90C0000", "length": "0x1D500000"},
-      {"name": "UEFI FD", "addr": "0xFF300000", "length": "0x00400000"}
+      {
+        "name": "DXE Heap",
+        "addr": "0xB90C0000",
+        "length": "0x1D500000"
+      },
+      {
+        "name": "UEFI FD",
+        "addr": "0xFF300000",
+        "length": "0x00400000"
+      }
     ],
     "sec_finder_token": "PakalaSecFinder",
     "dload_cookie_addr": null,
