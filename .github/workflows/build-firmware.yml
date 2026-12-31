@@ -10,7 +10,7 @@ on:
         default: "全部发布机型"
         options:
           - "全部发布机型"
-          - "全部 14 台档案（含非发布）"
+          - "全部 15 台档案（含非发布）"
           - "红魔电竞平板 3 Pro → sm8750/nubia-np05j"
           - "红魔 10 系列 → sm8750/nubia-rm10"
           - "Redmi K60 Pro → sm8550/xiaomi-socrates"
@@ -25,6 +25,7 @@ on:
           - "小米 Pad 8 Pro → sm8750/xiaomi-piano"
           - "Redmi Turbo 4 Pro → sm8735/xiaomi-onyx"
           - "小米 12S → sm8475/xiaomi-mayfly"
+          - "拯救者 Y700 四代（TB322FC）→ sm8750/lenovo-tb322"
           - "自定义（用下面的 devices 文本）"
       devices:
         description: "可选：自定义 <soc>/<device>（英文逗号分隔）；与下拉选择的机器合并；都留空 = 全部发布机型"

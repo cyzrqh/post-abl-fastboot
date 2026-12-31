@@ -18,6 +18,10 @@
     - 36 字节开源 `ACPI/DSDT.aml` 头部桩
     - 7 个 Post-ABL 兼容性 DXE 补丁
     - NO_AVB LUN4 零空洞更名分区布局（`xbmeta_a` / `qvmfw_a` / `qvmfw_b`）。
+- `sm8750/lenovo-tb322`（Lenovo Legion Y700 第四代 / `TB322FC` / `elden`，SM8750 / `PakalaPkg`，基于官方线刷包 `TB322FC_1.1.11.263` 导入）：
+  - 覆盖层内置 67 个原厂 DXE 驱动（含 `BoardIdDxe`、`I2CHapticDxe`、`QcomChargerDxeLA`、`ChargerExDxe`）、68 个 RawFiles、`1904x3040`（CSOT NT36523 3K DSI Video）显示配置与 `elden` SMBIOS/ABL 标识；
+  - 已移植 `ClockDxe`（跳过 CESTA 重初始化循环）、`SPMIDxe`（两道写封装置为 no-op）、`PmicDxe`（`pm_post_pmic_initialization` / SPMI 长写封装 no-op，`pm_chg_get_vbatt` 改经 `fg_mm8013_init` + `fg_mm8013_get_vbat` 只读电量计）、`QcomChargerDxeLA`（`BATT_THERM` 恒 25 °C）与 `QcomWDogDxe`（跳过看门狗 SMC）补丁；`UFSDxe`、`UsbConfigDxe` 暂保持原厂二进制，待实机验证后再决定是否追加 Post-ABL 补丁；
+  - 状态：**待实机验证**（未在真机刷入测试）。
 - `TB710FU`（SM8650，分支参考）：
   - 已具备：
     - RPMB `OemRegion`

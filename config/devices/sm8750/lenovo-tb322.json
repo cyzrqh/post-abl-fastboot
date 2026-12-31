@@ -1,0 +1,160 @@
+{
+  "soc": "sm8750",
+  "silicon": "Sm8750",
+  "device": "lenovo-tb322",
+  "product_tag": "TB322",
+  "aliases": [
+    "elden",
+    "TB322FC",
+    "TB322FU",
+    "lenovo-tb322"
+  ],
+  "package": "PakalaPkg",
+  "platform_build_script": "Platforms/PakalaPkg/PlatformBuildNoSb.py",
+  "fd_filename": "SM8750_EFI.fd",
+  "silicon_seed_from": "Silicon/QC/Sm8850/QcomPkg",
+  "extra_submodules": [],
+  "bootshim": {
+    "mode": "default",
+    "uefi_base": "0xFF300000",
+    "uefi_size": "0x00400000",
+    "custom_src": null
+  },
+  "bootimg": {
+    "header_version": 4,
+    "pagesize": 4096,
+    "os_version": "13.0.0",
+    "os_patch_level": "2023-04-01",
+    "payload_mode": "postbuild_bootpayload",
+    "append_dtb": null,
+    "output_image_name": "uefi_tb322_nosb_v4.img",
+    "intermediate_fd_name": "SM8750_EFI_TB322_NOSB.fd",
+    "intermediate_dtb": null
+  },
+  "oem_profile": {
+    "library": "lenovo",
+    "has_oemowninfo": true,
+    "has_rpmb_region": true,
+    "has_boardid_dxe": true,
+    "has_bl_unlock_sn": true,
+    "wifi_only_no_imei": true,
+    "boot_hw_wdog_guard": false
+  },
+  "verify": {
+    "expected_resolution": [
+      1904,
+      3040
+    ],
+    "smbios_tokens": [
+      "Lenovo",
+      "TB322FC"
+    ],
+    "abl_product": "elden",
+    "banner_model": "TB322FC",
+    "local_extracted_dir": null,
+    "omitted_dxe_guids": [
+      "7942a7eb-b7d5-4e2e-b908-831e4de55b58",
+      "3cf7f36e-5a97-496a-bb4b-d4f9937fa311",
+      "5a50aa81-c3ae-4608-a0e3-41a2e69baf94",
+      "1c04f529-0612-4319-9315-b2e75c16810a"
+    ],
+    "required_dxe_guids": {
+      "BoardIdDxe": "8d157458-2e4a-4f80-9042-9f53b09b73de"
+    },
+    "required_raw_files": [
+      "Panel_elden_nt36523_csot_3k_dsc_video_panel.xml"
+    ],
+    "apriori_order": [
+      [
+        "UsbPwrCtrlDxe",
+        "11faed4c-b21f-4d88-8e48-c4c28a1e50df"
+      ],
+      [
+        "QcomChargerDxeLA",
+        "4bce7f36-428e-4393-99e3-7e0844404dba"
+      ],
+      [
+        "ChargerExDxe",
+        "2e3042f3-2bb9-463f-8866-56d75b7c4ab0"
+      ],
+      [
+        "UsbfnDwc3Dxe",
+        "94f8a6a7-dc34-4101-88c1-99179cceae83"
+      ]
+    ],
+    "dxe_binary_patches": {
+      "ClockDxe": [
+        [
+          "0xC550",
+          "1a000014"
+        ]
+      ],
+      "SPMIDxe": [
+        [
+          "0x14DC",
+          "00008052c0035fd6"
+        ],
+        [
+          "0x157C",
+          "00008052c0035fd6"
+        ]
+      ],
+      "PmicDxe": [
+        [
+          "0xEA58",
+          "00008052c0035fd6"
+        ],
+        [
+          "0x21678",
+          "00008052c0035fd6"
+        ],
+        [
+          "0x141BC",
+          "f30300aa600100b4fd7bbea9f30b00f9fd030091d1200094e00313aae1031f2af2200094f30b40f9fd7bc2a8c0035fd640008052c0035fd6"
+        ]
+      ],
+      "QcomWDogDxe": [
+        [
+          "0x234C",
+          "00008052c0035fd6"
+        ]
+      ],
+      "QcomChargerDxeLA": [
+        [
+          "0xB28C",
+          "e0031faa"
+        ],
+        [
+          "0xB294",
+          "22038052"
+        ]
+      ]
+    },
+    "memory_map_checks": [
+      {
+        "name": "DXE Heap",
+        "addr": "0xBD930000",
+        "length": "0x1A6D0000"
+      },
+      {
+        "name": "Kernel Log",
+        "addr": "0xF3000000",
+        "length": "0x00200000"
+      },
+      {
+        "name": "UEFI FD",
+        "addr": "0xFF300000",
+        "length": "0x00400000"
+      }
+    ],
+    "sec_finder_token": "PakalaSecFinder",
+    "dload_cookie_addr": "0x01FD9000",
+    "check_bds_linuxloader_only": true,
+    "check_sec_finder_unit": false,
+    "check_gpt4_templates": true
+  },
+  "release": {
+    "include_gpt_tool": true,
+    "generate_update_json": false
+  }
+}

@@ -218,7 +218,7 @@ python scripts/gpt_tool.py patch broken_gpt_main4.bin --mode fix-crc -o fixed_gp
 
 GitHub Actions 流水线拆分为四个职责清晰的工作流，并通过 `workflow_call` 复用共享构建逻辑：
 
-- [.github/workflows/build-firmware.yml](../.github/workflows/build-firmware.yml)（固件纯构建）：支持手动触发（`workflow_dispatch`）与复用调用（`workflow_call`），手动触发界面提供 `device_select` 下拉列表（默认「全部发布机型」，可选「全部 14 台档案（含非发布）」、14 台单机与「自定义」），选中的机型与 `devices` 文本合并后交给 `scripts/ci_plan.py manual` 解析目标矩阵，完成干净编译、多维度校验与产物归档，不再连带触发 Android OTA Bridge 模块构建。每台设备只上传单个镜像文件 `PABL-FB_<TAG>_<DATE>.img` 作为构建产物（artifact 内仅此一个文件，不再附带 `_intermediates.zip`、`gpt_tool.py`、`BUILD_META.env`、`LICENSE` 等附加文件）。
+- [.github/workflows/build-firmware.yml](../.github/workflows/build-firmware.yml)（固件纯构建）：支持手动触发（`workflow_dispatch`）与复用调用（`workflow_call`），手动触发界面提供 `device_select` 下拉列表（默认「全部发布机型」，可选「全部 15 台档案（含非发布）」、15 台单机与「自定义」），选中的机型与 `devices` 文本合并后交给 `scripts/ci_plan.py manual` 解析目标矩阵，完成干净编译、多维度校验与产物归档，不再连带触发 Android OTA Bridge 模块构建。每台设备只上传单个镜像文件 `PABL-FB_<TAG>_<DATE>.img` 作为构建产物（artifact 内仅此一个文件，不再附带 `_intermediates.zip`、`gpt_tool.py`、`BUILD_META.env`、`LICENSE` 等附加文件）。
 - [.github/workflows/build-ota.yml](../.github/workflows/build-ota.yml)（OTA 模块纯构建）：独立负责 Android OTA Bridge（`pabl_ota_bridge.zip`）的 WebUI 打包、NDK r29 交叉编译与宿主单元测试，支持手动单独运行及供 `release.yml` / `nightly.yml` 复用。
 - [.github/workflows/nightly.yml](../.github/workflows/nightly.yml)（Nightly 按需构建与滚动 Pre-release）：于每日 `UTC+8 00:00`（`cron: "0 16 * * *"`）自动触发，亦支持手动触发（含 `force_build_all`、`dry_run` 与 `base_sha` 覆盖）。由 `scripts/ci_plan.py nightly` 以滚动 `nightly` 标签指向的提交作为基线执行 `git diff --no-renames`：
   - 新增或修改单个设备适配（`config/devices/<soc>/<device>.json`、`src_overlay/Platforms/<Pkg>/Device/<device>/**`）：仅构建受影响的对应机型。
