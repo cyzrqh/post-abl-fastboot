@@ -604,7 +604,8 @@ def cmd_probe(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 
 def _build_noavb_gpt_outputs(
-    src: Path, slot: str, out_dir: Path, fastboot_both: bool, force: bool
+    src: Path, slot: str, out_dir: Path, fastboot_both: bool, force: bool,
+    disk_sectors: Optional[int] = None,
 ) -> dict[str, Any]:
     """Build the zero-hole noavb-rename LUN4 GPT files into *out_dir*.
 
@@ -612,8 +613,41 @@ def _build_noavb_gpt_outputs(
     main GPT under the private key ``_parsed_main``.  Raises RuntimeError on
     parse/verification errors and FileExistsError when outputs exist and
     *force* is False.
+
+    *disk_sectors*: total sectors of the device LUN4.  Required when *src* is an
+    unexpanded factory template from a stock line package (``last_parti`` is a
+    zero-length placeholder and ``backup_lba`` only covers a small LUN); the
+    template is then expanded to the real LUN geometry before renaming.  A
+    template without *disk_sectors* is rejected: flashing it would give the
+    device a GPT whose backup LBA points into the middle of the disk.
     """
     gpt = gpt_tool.parse_gpt_bytes(src.read_bytes())
+    unexpanded = any(
+        gpt_tool.is_unexpanded_last_parti(e, gpt) for e in gpt.entries if not e.is_empty
+    )
+    if unexpanded:
+        if not disk_sectors:
+            raise RuntimeError(
+                "gpt_main4.bin 是未展开的产线模板（last_parti 为 0 长度占位、backup_lba="
+                f"{gpt.backup_lba}，仅按 {gpt.backup_lba + 1} 扇区的假盘生成）："
+                "刷入后 GPT 几何与真实 LUN4 不符，设备会循环重启/卡 fastboot。"
+                "请改用从设备 LUN4 读回的真实主表（backup_lba=设备 LUN4 总扇区数-1），"
+                f"或提供 --disk-sectors <LUN4 总扇区数>（例如本机 LUN4 为 1048576 扇区）。"
+            )
+        if int(disk_sectors) <= gpt.first_usable_lba + 16:
+            raise RuntimeError(f"--disk-sectors {disk_sectors} is too small.")
+        arr_sectors = gpt_tool._compute_arr_sectors(gpt)
+        old_last_usable = gpt.last_usable_lba
+        gpt.backup_lba = int(disk_sectors) - 1
+        gpt.last_usable_lba = int(disk_sectors) - (arr_sectors + 2)
+        lp = gpt.find_entry("last_parti")
+        if lp is not None and (lp.first_lba > lp.last_lba or lp.last_lba == old_last_usable):
+            lp.last_lba = int(disk_sectors) - (arr_sectors + 2)
+    elif disk_sectors and gpt.backup_lba + 1 != int(disk_sectors):
+        raise RuntimeError(
+            f"--disk-sectors {disk_sectors} 与该 GPT 的 backup_lba+1 ({gpt.backup_lba + 1}) 不一致；"
+            "输入已是展开后的 GPT，不需要再展开。"
+        )
     if slot in ("a", "b"):
         gpt_tool.switch_active_slot(gpt, slot)
     try:
@@ -769,8 +803,15 @@ def cmd_bundle(args: argparse.Namespace) -> int:
     pack.mkdir(parents=True, exist_ok=False)
 
     try:
-        gpt_res = _build_noavb_gpt_outputs(Path(args.gpt), args.slot, pack, True, True)
+        gpt_res = _build_noavb_gpt_outputs(
+            Path(args.gpt), args.slot, pack, True, True,
+            int(args.disk_sectors) if getattr(args, "disk_sectors", None) else None,
+        )
     except Exception as exc:  # noqa: BLE001
+        try:
+            pack.rmdir()
+        except OSError:
+            pass
         print(f"ERROR: failed to build noavb-rename GPT: {exc}", file=sys.stderr)
         return 2
     parsed_gpt = gpt_res.pop("_parsed_main")
@@ -1317,6 +1358,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--xbl-config", default=None)
     p.add_argument("--stock-vbmeta", default=None)
     p.add_argument("--with-edl-gpt", action="store_true", help="Also keep gpt_main4_noavb.bin + gpt_backup4_noavb.bin for EDL/9008 LUN4 writes")
+    p.add_argument("--disk-sectors", type=int, default=None, help="LUN4 total sectors; expands an unexpanded factory-template gpt_main4.bin (e.g. 1048576)")
     p.add_argument("--slot", choices=("keep", "a", "b"), default="keep")
     p.add_argument("--out-dir", default="")
     p.set_defaults(func=cmd_bundle)

@@ -109,9 +109,12 @@ python scripts/pseudo_relock.py probe --vars-file getvar_dump.txt --json
 #    gpt_both4_noavb.bin（主备合一，fastboot flash partition:4 用）、boot_<slot>_PABL-FB.img、
 #    kernel_boot_stock.img、abl_<slot>.img；xbl 为选填（官方说明多数机型只换 abl 即可，提供时才输出 xbl_<slot>.img）
 #    加 --with-edl-gpt 时额外保留 EDL/9008 用主/备表 gpt_main4_noavb.bin + gpt_backup4_noavb.bin
+#    输入必须是真机读回/已展开的 gpt_main4.bin（backup_lba = LUN4 总扇区数 - 1）。
+#    若只有线刷包里未展开的模板（last_parti 为 0 长度占位、backup_lba 只对应小容量），会被直接拒绝；
+#    此时要加 --disk-sectors <LUN4 总扇区数>（如 TB322 LUN4 为 1048576）让工具按真实容量展开后再改名。
 python scripts/pseudo_relock.py bundle --device sm8750/lenovo-tb322 `
   --uefi PABL-FB_TB322_*.img --boot boot.img --abl abl.img --gpt gpt_main4.bin `
-  [--xbl xbl.elf] [--with-edl-gpt] --out-dir out_pack
+  [--disk-sectors 1048576] [--xbl xbl.elf] [--with-edl-gpt] --out-dir out_pack
 
 # 3b) 由原厂 gpt_main4.bin 生成零空洞 noavb-rename GPT（主/备/fastboot-both 三件套；bundle 已内置）
 python scripts/pseudo_relock.py prepare-gpt --gpt gpt_main4.bin --slot keep --out-dir out_gpt --with-backup --fastboot-both

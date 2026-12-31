@@ -691,6 +691,11 @@ class MainWindow(QMainWindow):
             ("输出目录", self.plan_out),
         ):
             form.addRow(label, w)
+        self.plan_disk_sectors = QLineEdit()
+        self.plan_disk_sectors.setPlaceholderText(
+            "可选：LUN4 总扇区数（如 1048576）——喂线刷包模板 gpt_main4.bin 时填实际容量以展开；留空则要求真机读回的主表"
+        )
+        form.addRow("LUN4 总扇区数（可选）", self.plan_disk_sectors)
         form.addRow("", hint_label("提示：文件可直接从资源管理器拖进上面的输入框（UEFI/boot/abl/xbl/gpt），输出目录可拖入文件夹。"))
 
         self.plan_opt_toggle = QPushButton("▸ 显示可选文件（xbl_config / 原厂 vbmeta_system）")
@@ -1152,6 +1157,12 @@ class MainWindow(QMainWindow):
                 args += [flag, p]
         if self.plan_edl_gpt.isChecked():
             args.append("--with-edl-gpt")
+        ds_text = self.plan_disk_sectors.text().strip()
+        if ds_text:
+            if not ds_text.isdigit() or int(ds_text) <= 0:
+                QMessageBox.warning(self, "参数错误", "LUN4 总扇区数必须是正整数（例如本机 TB322 为 1048576）。")
+                return
+            args += ["--disk-sectors", ds_text]
         if out_dir:
             args += ["--out-dir", out_dir]
         self._remember("last_profile", str(device))
