@@ -71,7 +71,7 @@
 
 | 页签 | 作用 | 对应子命令 |
 | --- | --- | --- |
-| 生成刷写文件 | 选机型档案 + UEFI 镜像 / 原厂 `boot.img` / `abl.img` / 原厂 `gpt_main4.bin`（`xbl`、`xbl_config`、原厂 `vbmeta_system` 选填；勾选 EDL 选项可另存主/备 GPT），输出单层平铺、按分区命名的刷写文件（主+备合一的单文件 GPT 与各分区镜像） | `bundle` |
+| 生成刷写文件 | 选机型档案 + UEFI 镜像 / 原厂 `boot.img` / 原厂 `gpt_main4.bin`（`abl`、`xbl`、`xbl_config`、原厂 `vbmeta_system` 均为选填：设备当前 abl 已支持 NO_AVB 时可留空 abl 不刷；勾选 EDL 选项可另存主/备 GPT），输出单层平铺、按分区命名的刷写文件（主+备合一的单文件 GPT 与各分区镜像） | `bundle` |
 
 重新打包（改动 `gui/pseudo_relock_gui.py` 或 `scripts/`、`config/` 后）：在 `pabl_fb` 目录执行
 
@@ -114,8 +114,8 @@ python scripts/pseudo_relock.py probe --vars-file getvar_dump.txt --json
 #    若只有线刷包里未展开的模板（last_parti 为 0 长度占位、backup_lba 只对应小容量），会被直接拒绝；
 #    此时要加 --disk-sectors <LUN4 总扇区数>（如 TB322 LUN4 为 1048576）让工具按真实容量展开后再改名。
 python scripts/pseudo_relock.py bundle --device sm8750/lenovo-tb322 `
-  --uefi PABL-FB_TB322_*.img --boot boot.img --abl abl.img --gpt gpt_main4.bin `
-  [--disk-sectors 1048576] [--xbl xbl.elf] [--with-edl-gpt] --out-dir out_pack
+  --uefi PABL-FB_TB322_*.img --boot boot.img --gpt gpt_main4.bin `
+  [--abl abl.img] [--disk-sectors 1048576] [--xbl xbl.elf] [--with-edl-gpt] --out-dir out_pack
 
 # 3b) 由原厂 gpt_main4.bin 生成零空洞 noavb-rename GPT（主/备/fastboot-both 三件套；bundle 已内置）
 python scripts/pseudo_relock.py prepare-gpt --gpt gpt_main4.bin --slot keep --out-dir out_gpt --with-backup --fastboot-both

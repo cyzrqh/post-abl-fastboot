@@ -675,7 +675,7 @@ class MainWindow(QMainWindow):
 
         self.plan_uefi = FilePicker("选择 UEFI 固件镜像", placeholder="PABL-FB 的 UEFI 镜像（如 PABL-FB_NP05J_*.img，必需）")
         self.plan_boot = FilePicker("选择 boot.img", "镜像 (*.img);;所有文件 (*.*)", placeholder="原机 boot.img（必需，作尾随内核）")
-        self.plan_abl = FilePicker("选择 abl.img", placeholder="本机型官方 abl.img（建议 2026-02 前旧版，必需）")
+        self.plan_abl = FilePicker("选择 abl.img（可选）", placeholder="可选：本机型官方 abl.img（2026-02 前旧版）；设备当前 abl 已支持 NO_AVB 时可留空不刷")
         self.plan_xbl = FilePicker("选择 xbl.img（可选）", "镜像 (*.img *.bin *.elf *.melf);;所有文件 (*.*)", placeholder="可选：本机型官方 xbl.img（仅少数必须配套 XBL 才能 NO_AVB 的机型需要）")
         self.plan_xbl_cfg = FilePicker("选择 xbl_config.img（可选）", "镜像 (*.img *.bin);;所有文件 (*.*)", placeholder="可选：与 xbl 同包配套时填写")
         self.plan_gpt = FilePicker("选择原厂 gpt_main4.bin", "GPT (*.bin);;所有文件 (*.*)", placeholder="必需：原厂 LUN4 GPT（生成 noavb-rename GPT 用）")
@@ -685,7 +685,7 @@ class MainWindow(QMainWindow):
         for label, w in (
             ("UEFI 镜像 *", self.plan_uefi),
             ("原厂 boot.img *", self.plan_boot),
-            ("abl.img *", self.plan_abl),
+            ("abl.img（可选）", self.plan_abl),
             ("xbl.img（可选）", self.plan_xbl),
             ("原厂 gpt_main4.bin *", self.plan_gpt),
             ("输出目录", self.plan_out),
@@ -696,7 +696,7 @@ class MainWindow(QMainWindow):
             "可选：LUN4 总扇区数（如 1048576）——喂线刷包模板 gpt_main4.bin 时填实际容量以展开；留空则要求真机读回的主表"
         )
         form.addRow("LUN4 总扇区数（可选）", self.plan_disk_sectors)
-        form.addRow("", hint_label("提示：文件可直接从资源管理器拖进上面的输入框（UEFI/boot/abl/xbl/gpt），输出目录可拖入文件夹。"))
+        form.addRow("", hint_label("提示：文件可直接从资源管理器拖进上面的输入框（UEFI/boot/abl/xbl/gpt），输出目录可拖入文件夹；abl 留空则不生成 abl 文件。"))
 
         self.plan_opt_toggle = QPushButton("▸ 显示可选文件（xbl_config / 原厂 vbmeta_system）")
         self.plan_opt_toggle.setCheckable(True)
@@ -742,7 +742,7 @@ class MainWindow(QMainWindow):
         self.plan_banner = banner_label(
             "会在输出目录下新建一个文件夹（单层平铺，无子目录、无刷写清单、无备份），"
             "内含按分区命名的文件：gpt_both4_noavb.bin（主备合一）/ boot_<槽位>_PABL-FB.img / "
-            "kernel_boot_stock.img / abl_<槽位>.img，xbl 选填（提供时才有 xbl_<槽位>.img；多数机型只换 abl 即可）。"
+            "kernel_boot_stock.img；abl 选填（设备当前 abl 已支持 NO_AVB 时可留空，否则选 2026-02 前旧版 abl），xbl 选填（提供时才有 xbl_<槽位>.img）。"
             "勾选 EDL 选项会额外保留 gpt_main4_noavb.bin + gpt_backup4_noavb.bin。只生成文件，不刷入设备。"
         )
         form.addRow("", self.plan_banner)
@@ -1123,7 +1123,6 @@ class MainWindow(QMainWindow):
         for label, picker in (
             ("UEFI 镜像", self.plan_uefi),
             ("原厂 boot.img", self.plan_boot),
-            ("abl.img", self.plan_abl),
             ("原厂 gpt_main4.bin", self.plan_gpt),
         ):
             p = picker.path()
@@ -1141,10 +1140,10 @@ class MainWindow(QMainWindow):
             "bundle", "--device", device,
             "--uefi", self.plan_uefi.path(),
             "--boot", self.plan_boot.path(),
-            "--abl", self.plan_abl.path(),
             "--gpt", self.plan_gpt.path(),
         ]
         for flag, picker in (
+            ("--abl", self.plan_abl),
             ("--xbl", self.plan_xbl),
             ("--xbl-config", self.plan_xbl_cfg),
             ("--stock-vbmeta", self.plan_vbmeta),

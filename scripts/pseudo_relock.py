@@ -772,11 +772,13 @@ def _sha256_file(path: Path) -> str:
 def cmd_bundle(args: argparse.Namespace) -> int:
     """Export ready-to-manually-flash pseudo-relock files into one flat folder.
 
-    Required inputs: PABL-FB UEFI image, stock boot.img (trailing kernel), stock
-    NO_AVB-capable abl.img, old xbl.img and stock gpt_main4.bin.  Output is a
-    single folder (no sub-folders, no manifest, no backups, no checksum list)
-    with every file named after the partition it goes to.  Nothing is written
-    to any device.
+    Required inputs: PABL-FB UEFI image, stock boot.img (trailing kernel) and
+    stock gpt_main4.bin.  Optional: stock NO_AVB-capable abl.img (only needed
+    when the device's current abl does not support the NO_AVB path), old
+    xbl.img / xbl_config.img and stock vbmeta_system.img.  Output is a single
+    folder (no sub-folders, no manifest, no backups, no checksum list) with
+    every file named after the partition it goes to.  Nothing is written to
+    any device.
     """
     try:
         cfg = device_config.load_device_spec(args.device)
@@ -793,11 +795,10 @@ def cmd_bundle(args: argparse.Namespace) -> int:
         return 2
 
     required = (
-        ("uefi", args.uefi), ("boot", args.boot), ("abl", args.abl),
-        ("gpt", args.gpt),
+        ("uefi", args.uefi), ("boot", args.boot), ("gpt", args.gpt),
     )
     optional = (
-        ("xbl", args.xbl), ("xbl_config", args.xbl_config),
+        ("abl", args.abl), ("xbl", args.xbl), ("xbl_config", args.xbl_config),
         ("stock_vbmeta", args.stock_vbmeta),
     )
     for role, val in required + optional:
@@ -852,16 +853,20 @@ def cmd_bundle(args: argparse.Namespace) -> int:
 
     uefi_dst = pack / f"boot_{slot}_PABL-FB.img"
     kernel_dst = pack / "kernel_boot_stock.img"
-    abl_dst = pack / f"abl_{slot}.img"
+    abl_dst = None
     xbl_dst = None
     shutil.copyfile(args.uefi, uefi_dst)
     shutil.copyfile(args.boot, kernel_dst)
-    shutil.copyfile(args.abl, abl_dst)
+    if args.abl:
+        abl_dst = pack / f"abl_{slot}.img"
+        shutil.copyfile(args.abl, abl_dst)
     if args.xbl:
         xbl_dst = pack / f"xbl_{slot}.img"
         shutil.copyfile(args.xbl, xbl_dst)
 
-    produced = [unified_gpt, *edl_gpt, uefi_dst, kernel_dst, abl_dst]
+    produced = [unified_gpt, *edl_gpt, uefi_dst, kernel_dst]
+    if abl_dst is not None:
+        produced.append(abl_dst)
     if xbl_dst is not None:
         produced.append(xbl_dst)
 
@@ -902,10 +907,16 @@ def cmd_bundle(args: argparse.Namespace) -> int:
         f"  boot_{slot}_PABL-FB.img → boot_{slot}（{part_desc('boot_' + slot)}）："
         "原厂 Fastboot 首次安装执行 fastboot flash boot；设备已装 PABL-FB 时改用 fastboot flash pabl_fb 更新（自动检测活动槽位、保留尾随内核）"
     )
-    print(
-        f"  abl_{slot}.img          → abl_a 与 abl_b（{part_desc('abl_' + slot)}）："
-        "原厂 Fastboot 执行 fastboot flash abl；在 PABL-FB 内刷写须先 fastboot flashing unlock_critical"
-    )
+    if abl_dst is not None:
+        print(
+            f"  abl_{slot}.img          → abl_a 与 abl_b（{part_desc('abl_' + slot)}）："
+            "原厂 Fastboot 执行 fastboot flash abl；在 PABL-FB 内刷写须先 fastboot flashing unlock_critical"
+        )
+    else:
+        print(
+            "  （未提供 abl：设备当前 abl 若已支持 NO_AVB 路径可保持原厂不刷；"
+            "若进不了 PABL-FB 或报 AVB 校验失败，重新生成时把 2026-02 前旧版 abl 选入并刷 abl）"
+        )
     if args.xbl:
         print(f"  xbl_{slot}.img          → xbl_{slot}（及 xbl_config_{slot}；LUN1/LUN2 对应槽位）")
     else:
@@ -920,7 +931,10 @@ def cmd_bundle(args: argparse.Namespace) -> int:
         print("  vbmeta_system_stock.img → 不刷，仅校验 OEM RoT 公钥")
     print()
     print("刷写顺序（与 docs/quick-start.md 一致）：")
-    print(f"  1) 原厂 Fastboot（已解锁 Bootloader）：fastboot flash abl <abl_{slot}.img> → fastboot flash boot <boot_{slot}_PABL-FB.img> → fastboot flash partition:4 gpt_both4_noavb.bin")
+    abl_step = f"fastboot flash abl <abl_{slot}.img> → " if abl_dst is not None else ""
+    print(f"  1) 原厂 Fastboot（已解锁 Bootloader）：{abl_step}fastboot flash boot <boot_{slot}_PABL-FB.img> → fastboot flash partition:4 gpt_both4_noavb.bin")
+    if abl_dst is None:
+        print("     （未提供 abl：先不刷 abl 试机；若进不了 PABL-FB 或报 AVB 校验失败，再补刷 2026-02 前旧版 abl）")
     if args.xbl:
         print(f"     （仅在当前设备必须配套 xbl 才走 NO_AVB 时才追加 fastboot flash xbl <xbl_{slot}.img>）")
     else:
@@ -1367,7 +1381,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--device", required=True, help="Device profile '<soc>/<device>'")
     p.add_argument("--uefi", required=True, help="Built PABL-FB UEFI boot image")
     p.add_argument("--boot", required=True, help="Stock boot.img (trailing kernel)")
-    p.add_argument("--abl", required=True, help="Official signed abl.img keeping the NO_AVB path")
+    p.add_argument("--abl", default=None, help="Optional official signed abl.img keeping the NO_AVB path (omit if the current abl already supports NO_AVB)")
     p.add_argument("--xbl", default=None, help="Optional official signed xbl.img (only devices that need the matching XBL for NO_AVB)")
     p.add_argument("--gpt", required=True, help="Stock gpt_main4.bin for the noavb-rename GPT")
     p.add_argument("--xbl-config", default=None)
