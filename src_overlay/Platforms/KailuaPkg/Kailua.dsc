@@ -80,6 +80,7 @@
 #  gEfiMdeModulePkgTokenSpaceGuid.PcdConOutColumn|168
 [Components.common]
   AndromedaPkg/Driver/SimpleFbDxe/SimpleFbDxe.inf
+  AndromedaPkg/Driver/RamPartitionDxe/RamPartitionDxe.inf
 
 [LibraryClasses.common]
   # Move PlatformMemoryMapLib form Silicon/QC/QCxxxx/Library to Device/<device>/Library

@@ -30,6 +30,7 @@
 | `sm8550/xiaomi-socrates` | Redmi K60 Pro（socrates / 22127RK46C） | SM8550 | ⌛️ |
 | `sm8550/xiaomi-sheng` | Xiaomi Pad 6S Pro 12.4（sheng / 24018RPACG，Wi-Fi 平板） | SM8550 | ⌛️ |
 | `sm8475/xiaomi-mayfly` | Xiaomi 12S（mayfly / L3S，非 NO_AVB / AVB2 透传参考实现） | SM8475 | ✅ |
+| `sm8550/xiaomi-vermeer` | Redmi K70（vermeer / 23113RKC6C） | SM8550 | ✅ |
 
 ✅：完整支持；⌛️：验证中；❌：不支持
 
@@ -67,7 +68,7 @@
 
 - [新设备适配完整指南](docs/adaptation/new-device-guide.md)：从原厂固件解包、内存对齐、DXE 补丁逆向、声明式建档到 NO_AVB 分区表重命名布局的完整移植步骤。
 - [联想（Lenovo）设备适配速查](docs/adaptation/lenovo.md)：涵盖已验证的 TB522FU 与 TB710FU 等机型的能力开关差异、联想 DXE 补丁经验与 OTA 布局说明。
-- [小米（Xiaomi）设备适配速查](docs/adaptation/xiaomi.md)：Xiaomi 15 Pro（`haotian`）、Xiaomi 15（`dada`）、Xiaomi 15 Ultra（`xuanyuan`）、Xiaomi MIX Flip 2（`bixi`）、Redmi K90 Ultra（`warsaw`）、Redmi K90（`annibale`）、Xiaomi Pad 8 Pro（`piano`）、Redmi K60 Pro（`socrates`）、Xiaomi Pad 6S Pro（`sheng`）、Redmi Turbo 4 Pro（`onyx`）与 Xiaomi 12S（`mayfly`）的硬件规格、内存隔离、Post-ABL DXE 补丁与试机清单。
+- [小米（Xiaomi）设备适配速查](docs/adaptation/xiaomi.md)：Xiaomi 15 Pro（`haotian`）、Xiaomi 15（`dada`）、Xiaomi 15 Ultra（`xuanyuan`）、Xiaomi MIX Flip 2（`bixi`）、Redmi K90 Ultra（`warsaw`）、Redmi K90（`annibale`）、Xiaomi Pad 8 Pro（`piano`）、Redmi K60 Pro（`socrates`）、Xiaomi Pad 6S Pro（`sheng`）、Redmi Turbo 4 Pro（`onyx`）、Xiaomi 12S（`mayfly`）与 Redmi K70（`vermeer`）的硬件规格、内存隔离、Post-ABL DXE 补丁与试机清单。
 - [伪回锁与厂商适配](docs/adaptation/pseudo-relock.md)：NO_AVB GREEN/Locked 伪回锁原理、小米/红米/红魔（含 `nubia-rm10`、`nubia-np05j`）/拯救者适配状态、`scripts/pseudo_relock.py` 编排用法与单文件图形程序 `PABL伪回锁工具.exe`（源码 `gui/pseudo_relock_gui.py`）。
 - [平台底层适配参考](docs/platform-adaptation.md)：高通平台通用硬件内存布局、帧缓冲日志以及多硅片抽象框架说明。
 

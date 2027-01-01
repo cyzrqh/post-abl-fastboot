@@ -39,6 +39,8 @@ READ_LOCK_CAP      = TRUE
 READ_LOCK_STATUS   = TRUE
 
   !include $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/APRIORI.inc
+  INF AndromedaPkg/Driver/SimpleFbDxe/SimpleFbDxe.inf
+  INF AndromedaPkg/Driver/RamPartitionDxe/RamPartitionDxe.inf
   !include $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/DXE.inc
 
   # Secure Boot Key Enroll

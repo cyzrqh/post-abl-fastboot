@@ -10,11 +10,12 @@ on:
         default: "全部发布机型"
         options:
           - "全部发布机型"
-          - "全部 15 台档案（含非发布）"
+          - "全部 16 台档案（含非发布）"
           - "红魔电竞平板 3 Pro → sm8750/nubia-np05j"
           - "红魔 10 系列 → sm8750/nubia-rm10"
           - "Redmi K60 Pro → sm8550/xiaomi-socrates"
           - "小米 Pad 6S Pro 12.4 → sm8550/xiaomi-sheng"
+          - "Redmi K70 → sm8550/xiaomi-vermeer"
           - "拯救者 Y900 13 英寸 → sm8750/lenovo-tb522"
           - "小米 15 → sm8750/xiaomi-dada"
           - "小米 15 Pro → sm8750/xiaomi-haotian"
