@@ -98,14 +98,15 @@
           ]
         },
         {
-          "series": "Redmi K60 Pro (socrates) / Xiaomi Pad 6S Pro (sheng)",
+          "series": "Redmi K70 (vermeer) / Redmi K60 Pro (socrates) / Xiaomi Pad 6S Pro (sheng)",
           "soc": "sm8550",
           "status": "adapted",
           "profiles": [
+            "sm8550/xiaomi-vermeer",
             "sm8550/xiaomi-socrates",
             "sm8550/xiaomi-sheng"
           ],
-          "notes": "SM8550 + KailuaPkg 接入（设备覆盖层、PatchedBinaries、Sm8550 硅片层取自上游 mu_aloha_platforms）；NO_AVB 伪回锁在该平台尚未真机验证，首次安装后需 pabld sync-vbh 捕获 VBH"
+          "notes": "SM8550 + KailuaPkg 接入；vermeer 沿用上游 Redmi K70 适配（7 个 DXE 补丁），socrates/sheng 的 NO_AVB 伪回锁待真机验证，首次安装后需 pabld sync-vbh 捕获 VBH"
         },
         {
           "series": "Xiaomi 12S",
